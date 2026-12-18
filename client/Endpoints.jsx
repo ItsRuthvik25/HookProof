@@ -346,7 +346,9 @@ export function Guide({ endpoints, open }) {
   )
 }
 
-export function GitHubSetup({ ep, close, openLog }) {
+export function GitHubSetup({ ep, close, openLog, revision }) {
+  const latest = useData('/events?mode=live&endpointId=' + ep._id + '&size=1', revision)
+  const receipt = latest.data?.items?.[0]
   const local =
     location.protocol !== 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
   const [visible, show] = useState(false)
@@ -380,6 +382,14 @@ export function GitHubSetup({ ep, close, openLog }) {
             Choose push, issues or pull requests. Save the active webhook and look for a signed ping in Live
             mode. {ep.repository && 'Only ' + ep.repository + ' is accepted.'}
           </p>
+        </div>
+        <div className="notice" role="status">
+          {latest.error ||
+            (!latest.data
+              ? 'Checking deliveries…'
+              : receipt?.github
+                ? 'Verified signature · ' + receipt.type + ' · ' + new Date(receipt.received).toLocaleString()
+                : 'Waiting for the first signed delivery.')}
         </div>
         <a
           className="quiet link"

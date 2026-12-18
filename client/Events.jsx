@@ -28,7 +28,9 @@ import {
   pretty,
 } from './common'
 
-export const canReplay = (e) => ['failed', 'delivered'].includes(e.status)
+import { Timeline } from './Flow'
+export const canReplay = (e) =>
+  !['Quarantined', 'Archived'].includes(e.dead?.state) && ['failed', 'delivered'].includes(e.status)
 export function EventTable({ list, inspect, replay, selected, toggle }) {
   if (!list.data) return <Pending error={list.error} />
   if (!list.data.items.length)
@@ -244,6 +246,13 @@ export function Inspector({ id, revision, inspect, replay, close, receipts, rete
                 This view updates automatically.
               </div>
             )}
+            {e.dead && (
+              <div className="notice">
+                Dead letter · {e.dead.state}
+                {e.dead.state === 'Scheduled' && e.due ? ' for ' + time(e.due) : ''}
+                {e.dead.note && <p>{e.dead.note}</p>}
+              </div>
+            )}
             <Diagnosis event={e} />
             <dl>
               <dt>Event ID</dt>
@@ -289,7 +298,7 @@ export function Inspector({ id, revision, inspect, replay, close, receipts, rete
               )}
             </dl>
             <nav className="tabs row">
-              {['Payload', 'Headers', 'Response', 'Attempts', 'Compare'].map((name) => (
+              {['Payload', 'Headers', 'Response', 'Attempts', 'Timeline', 'Compare'].map((name) => (
                 <button
                   key={name}
                   className={'quiet ' + (tab === name ? 'chosen' : '')}
@@ -299,9 +308,11 @@ export function Inspector({ id, revision, inspect, replay, close, receipts, rete
                 </button>
               ))}
             </nav>
+            {tab === 'Timeline' && <Timeline event={e} />}
             {tab === 'Compare' && <Reference event={e} />}
             {tab === 'Payload' && (
               <>
+                <p>Known sensitive fields are masked here. Replay uses the stored original.</p>
                 <Snippet text={pretty(e.body)} />
                 <button className="retest" onClick={() => retest(e)}>
                   Edit a copy in simulator
@@ -314,6 +325,7 @@ export function Inspector({ id, revision, inspect, replay, close, receipts, rete
                 <Snippet
                   text={JSON.stringify(
                     {
+                      ...e.testHeaders,
                       'Content-Type': 'application/json',
                       'X-Event-Id': e.eventId,
                       'X-Event-Type': e.type,

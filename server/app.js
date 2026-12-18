@@ -104,8 +104,8 @@ export async function createApp(
     },
     express.json({ limit: '3mb' })
   )
-  const writes=new Set()
-  api.use(operatorAudit(store,writes))
+  const writes = new Set()
+  api.use(operatorAudit(store, writes))
   api.get('/session', (req, res) => res.json({ signedIn: authorized(req), protected: !!password }))
   api.post(
     '/login',

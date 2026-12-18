@@ -26,7 +26,7 @@ const filter = (req) => ({ mode: modeSchema.default('live').parse(req.query.mode
 const note = z.string().trim().max(500).transform(maskText)
 const limit = z.coerce.number().int().min(1).max(10000).default(1)
 
-export function operatorAudit(store,writes) {
+export function operatorAudit(store, writes) {
   return (req, res, next) => {
     const rule = [
       ['POST', /^\/login$/, 'Sign in'],
@@ -44,14 +44,16 @@ export function operatorAudit(store,writes) {
       const path = req.path
       res.once('finish', () => {
         if (res.statusCode < 300 || path === '/login') {
-          const job=audit(
+          const job = audit(
             store,
             res.statusCode >= 400 ? 'Sign-in rejected' : rule[2],
             path === '/endpoints' ? String(req.body?.slug || '') : path.split('/')[2] || 'Workspace',
             path === '/simulate' || path.startsWith('/templates') ? 'demo' : 'workspace'
-          ).catch(() => console.error('Audit write failed')).finally(()=>writes.delete(job))
- writes.add(job)
- }
+          )
+            .catch(() => console.error('Audit write failed'))
+            .finally(() => writes.delete(job))
+          writes.add(job)
+        }
       })
     }
     next()

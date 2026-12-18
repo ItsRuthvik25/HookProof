@@ -27,9 +27,34 @@ import { Overview } from './Overview'
 import { Events, Inspector } from './Events'
 import { Endpoints, EndpointForm, Guide, GitHubSetup } from './Endpoints'
 import { Simulator } from './Simulator'
+import { Flow } from './Flow'
+import { Playground } from './Playground'
+import { Audit, Incidents, Anomalies, DeadLetters } from './Response'
+import {
+  Sun,
+  Moon,
+  Monitor,
+  GitBranch,
+  Terminal,
+  Siren,
+  Archive,
+  ChartNoAxesCombined,
+  ClipboardList,
+} from 'lucide-react'
 import './style.css'
+import './v3.css'
 
 const pages = {
+  flow: ['Live flow', GitBranch, 'Follow the latest request or pin a delivery to inspect each stage.'],
+  playground: ['Playground', Terminal, 'Build and send test requests to the isolated Demo receiver.'],
+  incidents: ['Incidents', Siren, 'Investigate related failures and document recovery.'],
+  dead: ['Dead letters', Archive, 'Review, quarantine or replay events after delivery stops.'],
+  anomalies: [
+    'Anomalies',
+    ChartNoAxesCombined,
+    'Spot unusual traffic, failure rates, duplicates and latency.',
+  ],
+  audit: ['Audit log', ClipboardList, 'Review operator actions and automatic recovery across the workspace.'],
   overview: ['Overview', LayoutDashboard, 'Monitor webhook traffic and delivery health.'],
   events: ['Event log', ListTree, 'Search incoming events and inspect delivery attempts.'],
   failures: ['Failed events', TriangleAlert, 'Investigate failures and replay individual deliveries.'],
@@ -48,7 +73,23 @@ function BrandTitle() {
     </div>
   )
 }
+function useTheme() {
+  const [preference, choose] = useState(() => localStorage.getItem('hp_theme') || 'system')
+  useEffect(() => {
+    const dark = matchMedia('(prefers-color-scheme: dark)')
+    const apply = () => {
+      document.documentElement.dataset.theme =
+        preference === 'system' ? (dark.matches ? 'dark' : 'light') : preference
+    }
+    localStorage.setItem('hp_theme', preference)
+    apply()
+    dark.addEventListener('change', apply)
+    return () => dark.removeEventListener('change', apply)
+  }, [preference])
+  return [preference, choose]
+}
 function App() {
+  const theme = useTheme()
   const [session, auth] = useState()
   const [error, warn] = useState('')
   useEffect(() => {
@@ -88,6 +129,7 @@ function App() {
     )
   return (
     <Dashboard
+      theme={theme}
       logout={
         session.protected
           ? async () => {
@@ -100,7 +142,8 @@ function App() {
   )
 }
 
-function Dashboard({ logout }) {
+function Dashboard({ logout, theme: [preference, choose] }) {
+  const ThemeIcon = preference === 'system' ? Monitor : preference === 'light' ? Sun : Moon
   const [mode, setMode] = useState(() => (localStorage.getItem('hp_mode') === 'demo' ? 'demo' : 'live'))
   function switchMode(value) {
     setMode(value)
@@ -167,6 +210,13 @@ function Dashboard({ logout }) {
     document.title = pages[page][0] + ' · HookProof'
   }, [page])
   const summary = useData('/summary?mode=' + mode + '&range=' + range, revision)
+  const signals = useData('/anomalies?mode=' + mode, revision)
+  const anomalyCount = signals.data?.items.filter((s) => s.flagged).length
+  const counts = {
+    incidents: summary.data?.activeIncidents,
+    dead: summary.data?.deadCount,
+    anomalies: anomalyCount,
+  }
   const alerts = useData('/alerts?mode=' + mode, revision)
   const config = useData('/endpoints', revision)
   const endpoints = config.data?.items || []
@@ -225,6 +275,11 @@ function Dashboard({ logout }) {
       >
         <Icon size={18} />
         <span>{name}</span>
+        {counts[key] > 0 && (
+          <small aria-hidden="true" title={key === 'dead' ? 'Waiting or quarantined' : name}>
+            {counts[key]}
+          </small>
+        )}
         {key === 'alerts' && alerts.data?.unread > 0 && <small>{alerts.data.unread}</small>}
         {key === 'failures' && summary.data?.failed > 0 && (
           <small title="All unresolved failures">{summary.data.failed}</small>
@@ -241,13 +296,17 @@ function Dashboard({ logout }) {
         <BrandTitle />
         <nav>
           <h4>Monitor</h4>
-          {['overview', 'events', 'failures', 'health', 'alerts', 'endpoints'].map(nav)}
+          {['overview', 'flow', 'events', 'health', 'anomalies'].map(nav)}
+          <h4>Operations</h4>
+          {['incidents', 'failures', 'dead', 'alerts'].map(nav)}
           <h4>Developer</h4>
+          {['endpoints', 'playground'].map(nav)}
           <button className="nav-item" onClick={test} title="Event simulator">
             <FlaskConical size={18} />
             <span>Event simulator</span>
           </button>
           {nav('guide')}
+          {nav('audit')}
         </nav>
         <div className="side-bottom">
           <div className="side-info row">
@@ -281,16 +340,26 @@ function Dashboard({ logout }) {
           <ChevronRight className="crumb" size={14} />
           <strong>{pages[page][0]}</strong>
           <div className="row right">
-            <div className="switch" aria-label="Traffic mode">
-              <button aria-pressed={mode === 'live'} onClick={() => switchMode('live')}>
-                <Radio size={14} />
-                Live
-              </button>
-              <button aria-pressed={mode === 'demo'} onClick={() => switchMode('demo')}>
-                <FlaskConical size={14} />
-                Demo
-              </button>
-            </div>
+            <label className="theme-switch" title={'Theme · ' + preference}>
+              <ThemeIcon size={17} />
+              <select aria-label="Theme" value={preference} onChange={(e) => choose(e.target.value)}>
+                <option value="system">System</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+            </label>
+            {!['audit', 'playground'].includes(page) && (
+              <div className="switch" aria-label="Traffic mode">
+                <button aria-pressed={mode === 'live'} onClick={() => switchMode('live')}>
+                  <Radio size={14} />
+                  Live
+                </button>
+                <button aria-pressed={mode === 'demo'} onClick={() => switchMode('demo')}>
+                  <FlaskConical size={14} />
+                  Demo
+                </button>
+              </div>
+            )}
             <span className={'live row ' + (live ? '' : 'offline')} title="Real-time event updates">
               <i />
               {live ? 'Live updates' : 'Reconnecting'}
@@ -310,7 +379,7 @@ function Dashboard({ logout }) {
           </div>
         </header>
         <main>
-          {mode === 'demo' && page !== 'endpoints' && page !== 'guide' && (
+          {mode === 'demo' && !['endpoints', 'guide', 'playground', 'audit'].includes(page) && (
             <div className="demo-note row">
               <FlaskConical size={16} />
               Demo mode · Sample and simulated events only
@@ -358,12 +427,22 @@ function Dashboard({ logout }) {
             <Overview
               {...ctx}
               summary={summary}
+              go={go}
+              anomalyCount={anomalyCount}
               connect={connectGithub}
               demo={() => switchMode('demo')}
               guide={() => go('guide')}
               range={range}
               browse={(status) => go('events', { range, status })}
             />
+          )}
+          {page === 'flow' && <Flow key={mode} {...ctx} play={() => go('playground')} />}
+          {page === 'anomalies' && <Anomalies key={mode} signals={signals} go={go} />}
+          {page === 'incidents' && <Incidents key={mode} {...ctx} go={go} />}
+          {page === 'dead' && <DeadLetters key={mode} {...ctx} />}
+          {page === 'audit' && <Audit {...ctx} />}
+          {page === 'playground' && config.data && (
+            <Playground {...ctx} endpoints={endpoints} go={go} activate={() => switchMode('demo')} />
           )}
           {isList && (
             <Events
@@ -422,6 +501,7 @@ function Dashboard({ logout }) {
       )}
       {modal?.kind === 'setup' && (
         <GitHubSetup
+          revision={revision}
           ep={modal.ep}
           close={close}
           openLog={() => {

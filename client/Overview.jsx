@@ -1,3 +1,4 @@
+import { Trend, Signals } from './Flow'
 import { Welcome } from './Operations'
 import { useState } from 'react'
 import { Activity, CircleCheck, CircleX, Copy, ArrowUpRight, ArrowRight } from 'lucide-react'
@@ -174,7 +175,20 @@ function Chart({ buckets, range }) {
     </section>
   )
 }
-export function Overview({ mode, connect, demo, guide, summary, range, revision, browse, inspect, replay }) {
+export function Overview({
+  go,
+  anomalyCount,
+  mode,
+  connect,
+  demo,
+  guide,
+  summary,
+  range,
+  revision,
+  browse,
+  inspect,
+  replay,
+}) {
   const list = useData('/events?mode=' + mode + '&size=6&range=' + range, revision)
   if (!summary.data) return <Pending error={summary.error} />
   const { buckets } = summary.data
@@ -202,10 +216,12 @@ export function Overview({ mode, connect, demo, guide, summary, range, revision,
                 <strong>{format(values.reduce((a, b) => a + b, 0))}</strong>
                 <Area mini id={'spark-' + key} color={color} values={points} max={Math.max(1, ...points)} />
               </div>
+              <Trend current={values.reduce((a, b) => a + b, 0)} before={summary.data.previous[key]} />
             </button>
           )
         })}
       </div>
+      <Signals summary={summary.data} go={go} browse={browse} anomalyCount={anomalyCount} />
       {mode === 'live' && !buckets.some((b) => b.total) ? (
         <Welcome connect={connect} demo={demo} guide={guide} />
       ) : (
