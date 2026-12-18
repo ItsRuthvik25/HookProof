@@ -188,3 +188,111 @@ test(
     }
   }
 )
+
+test(
+  'Playground, pinned flow, quarantine, dead-letter recovery, incident resolution and mobile dark mode',
+  { timeout: 60000 },
+  async () => {
+    const store = await database(undefined, true)
+    const app = await createApp(store)
+    let browser
+    try {
+      app.app.use(express.static('dist'))
+      app.server.listen(0, '127.0.0.1')
+      await once(app.server, 'listening')
+      const base = 'http://127.0.0.1:' + app.server.address().port
+      const ep = await fetch(base + '/api/endpoints', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'Training', slug: 'training' }),
+      })
+      assert.equal(ep.status, 201)
+      browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+      const page = await browser.newPage({ viewport: { width: 1366, height: 810 } })
+      page.setDefaultTimeout(6500)
+      const errors = []
+      page.on('pageerror', (err) => errors.push(err.message))
+      const click = (name) => page.getByRole('button', { name, exact: true }).click()
+      const goto = (key) => page.locator('a[href="#' + key + '"]').click()
+      const text = (value) => page.getByText(value, { exact: true }).first().waitFor()
+      await page.goto(base + '/#playground')
+      await page.getByLabel('JSON body').fill('{')
+      await click('Send request')
+      await text('Check JSON syntax in body.')
+      await click('Load failure example')
+      await click('Generate cURL')
+      await page.locator('.snippet pre').waitFor()
+      const curl = await page.locator('.snippet pre').innerText()
+      assert.ok(
+        curl.includes('/api/playground') && curl.includes('[redacted]') && !curl.includes('buyer@example.org')
+      )
+      await page.getByLabel('Template name').fill('Broken order')
+      await click('Save template')
+      await text('Broken order')
+      await click('Send request')
+      await page.locator('.result .failed').waitFor()
+      await click('View flow')
+      await text('Pinned')
+      await text('Moved to dead-letter queue')
+      await click('Animate trace')
+      await click('Inspect event')
+      await click('Timeline')
+      await page.locator('dialog .trace-list [data-step=failed]').waitFor()
+      await click('Close')
+      await goto('dead')
+      await click('Review')
+      await page.getByLabel('Queue action').selectOption('Quarantined')
+      await page.getByLabel('Review note').fill('Check schema')
+      await click('Save review')
+      await text('No matches in this queue')
+      await page.getByLabel('Queue state').selectOption('Quarantined')
+      await text('Check schema')
+      assert.equal(await page.getByRole('button', { name: 'Replay', exact: true }).count(), 0)
+      await click('Review')
+      await page.getByLabel('Queue action').selectOption('Waiting')
+      await click('Save review')
+      await text('No matches in this queue')
+      await page.getByLabel('Queue state').selectOption('Waiting')
+      await click('Replay')
+      await click('Confirm replay')
+      await page.locator('dialog .delivered').waitFor()
+      await click('Close')
+      await goto('incidents')
+      await text('Monitoring')
+      await click('Investigate')
+      await page.locator('dialog select').selectOption('Resolved')
+      await page.getByLabel('Investigation or resolution note').fill('Receiver accepted replay')
+      await click('Save update')
+      await text('0 open incidents')
+      await page.getByLabel('Filter incidents').selectOption('resolved')
+      await text('Resolved')
+      await goto('audit')
+      await text('Incident · Resolved')
+      await page.getByLabel('Theme', { exact: true }).selectOption('dark')
+      await page.reload()
+      await page.locator('html[data-theme=dark]').waitFor()
+      await page.setViewportSize({ width: 390, height: 844 })
+      for (const [key, title] of [
+        ['flow', 'Delivery timeline'],
+        ['incidents', '0 open incidents'],
+        ['playground', 'Request builder'],
+        ['anomalies', 'Traffic'],
+        ['dead', 'Recovery queue'],
+        ['audit', 'Workspace activity'],
+      ]) {
+        await click('Open navigation')
+        await goto(key)
+        await text(title)
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, key)
+      }
+      await page.getByLabel('Theme', { exact: true }).selectOption('system')
+      await page.emulateMedia({ colorScheme: 'light' })
+      await page.locator('html[data-theme=light]').waitFor()
+      assert.deepEqual(errors, [])
+    } finally {
+      await browser?.close()
+      await app.close()
+      await store.close()
+    }
+  }
+)
