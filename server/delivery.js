@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
+import { monitor, circuitId } from './monitor.js'
 import { problem } from './validation.js'
 
 // A real loopback HTTP receiver keeps test events away from configured services.
@@ -40,7 +41,8 @@ async function readPreview(response) {
   return bytes.toString('utf8')
 }
 
-export function delivery(store, receiver, targets, notify, retryMs = 2000) {
+export function delivery(store, receiver, targets, notify, retryMs, sendMail) {
+  const watch = monitor(store, notify, sendMail)
   const { events, streams } = store
   // One worker per installation. Stream locks also cover overlapping HTTP arrivals.
   const locks = new Map()
@@ -51,7 +53,7 @@ export function delivery(store, receiver, targets, notify, retryMs = 2000) {
       if (locks.get(key) === current) locks.delete(key)
     })
   }
-  const streamKey = (e) => e.endpointId + '/' + e.stream
+  const streamKey = (e) => (e.mode === 'demo' ? 'demo/' : '') + e.endpointId + '/' + e.stream
   const ordered = (e, task) => (e.stream ? serialized(streamKey(e), task) : task())
 
   async function outdated(e) {
@@ -82,6 +84,14 @@ export function delivery(store, receiver, targets, notify, retryMs = 2000) {
       target: scenario ? 'Sandbox' : ep.target,
       retries: ep.retries,
       scenario,
+      mode: scenario ? 'demo' : 'live',
+      threshold: ep.threshold ?? 3,
+      cooldown: ep.cooldown ?? 30,
+      delay: ep.delay ?? 2,
+      strategy: ep.strategy ?? 'exponential',
+      timeout: ep.timeout ?? 5,
+      maxDelay: ep.maxDelay ?? 300,
+      retryCodes: ep.retryCodes ?? null,
       ...data,
       received,
       original: true,
@@ -97,7 +107,12 @@ export function delivery(store, receiver, targets, notify, retryMs = 2000) {
       await events.insertOne(e)
     } catch (err) {
       if (err.code !== 11000) throw err
-      const original = await events.findOne({ endpointId: ep._id, eventId: e.eventId, original: true })
+      const original = await events.findOne({
+        mode: e.mode,
+        endpointId: ep._id,
+        eventId: e.eventId,
+        original: true,
+      })
       if (!original) throw err
       Object.assign(e, { status: 'duplicate', original: false, originalId: original._id, due: null })
       await events.insertOne(e)
@@ -120,7 +135,7 @@ export function delivery(store, receiver, targets, notify, retryMs = 2000) {
       const response = await fetch(url, {
         method: 'POST',
         redirect: 'manual',
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout((e.timeout ?? 5) * 1000),
         headers: {
           'content-type': 'application/json',
           'x-event-id': e.eventId,
@@ -136,7 +151,7 @@ export function delivery(store, receiver, targets, notify, retryMs = 2000) {
       attempt.body = !url
         ? 'Destination unavailable'
         : err.name === 'TimeoutError'
-          ? 'Timed out after 5 seconds'
+          ? 'Timed out after ' + (e.timeout ?? 5) + ' seconds'
           : 'Connection failed'
     }
     attempt.duration = Date.now() - start
@@ -155,37 +170,47 @@ export function delivery(store, receiver, targets, notify, retryMs = 2000) {
       { sort: { due: 1, received: 1 } }
     )
     if (!e) return false
-    await ordered(e, async () => {
-      if (await outdated(e)) {
-        await events.updateOne({ _id: e._id }, { $set: { status: 'stale', due: null } })
-      } else {
-        const attempt = await post(e)
-        const { code, duration } = attempt
-        const ok = code >= 200 && code < 300
-        const transient = !code || code >= 500 || [408, 429].includes(code)
-        const retry = transient && e.runAttempt < e.retries && e.scenario !== 'failure'
-        const status = ok ? 'delivered' : retry ? 'queued' : 'failed'
-        const due = retry ? new Date(Date.now() + retryMs * 2 ** e.runAttempt) : null
-        await events.updateOne(
-          { _id: e._id },
-          {
-            $set: { status, due, code, duration },
-            $inc: { runAttempt: 1 },
-            $push: { attempts: { $each: [attempt], $slice: -40 } },
-          }
-        )
-      }
-      notify()
-    })
+    await serialized('circuit:' + circuitId(e), () =>
+      ordered(e, async () => {
+        if (!(await watch.before(e))) return
+        await events.updateOne({ _id: e._id }, { $unset: { heldUntil: '' } })
+        if (await outdated(e)) {
+          await events.updateOne({ _id: e._id }, { $set: { status: 'stale', due: null } })
+        } else {
+          const attempt = await post(e)
+          const { code, duration } = attempt
+          const ok = code >= 200 && code < 300
+          const transient =
+            !code || (e.retryCodes ? e.retryCodes.includes(code) : code >= 500 || [408, 429].includes(code))
+          const retry = transient && e.runAttempt < e.retries && e.scenario !== 'failure'
+          const status = ok ? 'delivered' : retry ? 'queued' : 'failed'
+          const factor =
+            e.strategy === 'fixed' ? 1 : e.strategy === 'linear' ? 1 + e.runAttempt : 2 ** e.runAttempt
+          const delay = Math.min((e.maxDelay ?? 300) * 1000, (retryMs ?? (e.delay ?? 2) * 1000) * factor)
+          const due = retry ? new Date(Date.now() + delay) : null
+          await events.updateOne(
+            { _id: e._id },
+            {
+              $set: { status, due, code, duration },
+              $inc: { runAttempt: 1 },
+              $push: { attempts: { $each: [attempt], $slice: -40 } },
+            }
+          )
+          await watch.after(e, status, code)
+        }
+        notify()
+      })
+    )
     return true
   }
 
-  async function replay(id) {
+  async function replay(id, restrict = {}) {
     const e = await events.findOneAndUpdate(
       {
         _id: id,
         original: true,
         status: { $in: ['failed', 'delivered'] },
+        ...restrict,
       },
       {
         $set: { status: 'queued', due: new Date(), runAttempt: 0, duration: null, code: null },
@@ -237,6 +262,7 @@ export function delivery(store, receiver, targets, notify, retryMs = 2000) {
     stop: async () => {
       clearInterval(timer)
       await active
+      await watch.close()
     },
   }
 }

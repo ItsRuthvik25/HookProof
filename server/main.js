@@ -1,3 +1,4 @@
+import { emailSender } from './monitor.js'
 import { execFile } from 'node:child_process'
 import { database } from './database.js'
 import { seed } from './seed.js'
@@ -31,7 +32,12 @@ const store = await database(MONGODB_URI)
 let instance, vite
 try {
   if (SEED_DEMO === 'true' || (!MONGODB_URI && SEED_DEMO !== 'false')) await seed(store)
-  instance = await createApp(store, { password: ADMIN_PASSWORD, targets, dev })
+  instance = await createApp(store, {
+    password: ADMIN_PASSWORD,
+    targets,
+    dev,
+    sendMail: emailSender(process.env),
+  })
   if (dev) {
     const { createServer } = await import('vite')
     vite = await createServer({

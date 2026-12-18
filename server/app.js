@@ -1,3 +1,6 @@
+import { githubEvent } from './github.js'
+import { operations } from './operations.js'
+import { modeSchema } from './validation.js'
 import express from 'express'
 import helmet from 'helmet'
 import { rateLimit } from 'express-rate-limit'
@@ -11,7 +14,7 @@ import { sandbox, delivery } from './delivery.js'
 
 export async function createApp(
   store,
-  { password, targets = new Map(), dev = false, retryMs, worker = true } = {}
+  { password, targets = new Map(), dev = false, retryMs, sendMail, worker = true } = {}
 ) {
   const app = express()
   const server = createServer(app)
@@ -30,7 +33,7 @@ export async function createApp(
   })
   io.use((socket, next) => (authorized(socket.request) ? next() : next(new Error('Sign in required'))))
   const emit = () => io.emit('refresh')
-  const engine = delivery(store, receiver, targets, emit, retryMs)
+  const engine = delivery(store, receiver, targets, emit, retryMs, sendMail)
   const sweep = setInterval(() => {
     for (const [id, until] of sessions) if (until <= Date.now()) sessions.delete(id)
     for (const s of io.sockets.sockets.values()) if (!authorized(s.request)) s.disconnect(true)
@@ -55,6 +58,10 @@ export async function createApp(
     rateLimit({ limit: 300, windowMs: 60000 }),
     async (req, res, next) => {
       req.ep = await endpoints.findOne({ slug: req.params.slug, enabled: true, archived: { $ne: true } })
+      if (req.ep?.provider === 'github') {
+        if (!req.is('application/json')) throw problem(415, 'Use application/json.')
+        return next('route')
+      }
       if (!matches(req.ep?.secret, req.get('x-hookproof-secret')))
         throw problem(401, 'Invalid endpoint or secret.')
       if (!req.is('application/json')) throw problem(415, 'Use application/json.')
@@ -72,6 +79,15 @@ export async function createApp(
     }
   )
 
+  app.post(
+    '/hooks/:slug',
+    express.raw({ type: 'application/json', limit: '2mb', inflate: false }),
+    async (req, res) => {
+      if (req.ep?.provider !== 'github') throw problem(401, 'GitHub endpoint required.')
+      const e = await engine.ingest(req.ep, githubEvent(req))
+      res.status(e.original ? 202 : 200).json({ id: e._id, status: e.status, originalId: e.originalId })
+    }
+  )
   const api = express.Router()
   app.use('/api', api)
   api.use(
@@ -105,7 +121,10 @@ export async function createApp(
     res.clearCookie('hp_session').sendStatus(204)
   })
   api.use((req, res, next) => (authorized(req) ? next() : next(problem(401, 'Sign in required.'))))
-  api.get('/summary', async (req, res) => res.json(await summary(store, req.query.range)))
+  operations(api, store, engine, emit, sendMail)
+  api.get('/summary', async (req, res) =>
+    res.json(await summary(store, req.query.range, modeSchema.optional().parse(req.query.mode)))
+  )
   api.get('/events', async (req, res) => res.json(await listEvents(store, req.query)))
   api.get('/events/:id', async (req, res) => {
     const record = await events.findOne({ _id: req.params.id })
@@ -131,6 +150,8 @@ export async function createApp(
   })
   function config(body) {
     const data = endpoint.parse(body)
+    if (data.provider === 'generic') data.repository = ''
+    if (!data.retryCodes) data.retryCodes = null
     if (data.target !== 'Sandbox' && !targets.has(data.target)) throw problem(400, 'Unknown target.')
     return data
   }
@@ -141,9 +162,13 @@ export async function createApp(
     res.status(201).json(item)
   })
   api.put('/endpoints/:id', async (req, res) => {
+    const previous = await endpoints.findOne({ _id: req.params.id })
+    const settings = config(req.body)
+    // A provider change invalidates credentials previously used as plain header tokens.
+    if ((previous?.provider ?? 'generic') !== settings.provider) settings.secret = token()
     const item = await endpoints.findOneAndUpdate(
       { _id: req.params.id, archived: { $ne: true } },
-      { $set: config(req.body) },
+      { $set: settings },
       { returnDocument: 'after', projection: { secret: 0 } }
     )
     if (!item) throw problem(404, 'Endpoint not found.')
@@ -177,16 +202,14 @@ export async function createApp(
     if (err.code === 11000) return res.status(409).json({ error: 'This endpoint path already exists.' })
     const status = err.status || 500
     if (status >= 500) console.error('Server error', err.message)
-    res
-      .status(status)
-      .json({
-        error:
-          status >= 500
-            ? 'Unexpected server error.'
-            : err.type === 'entity.parse.failed'
-              ? 'Invalid JSON.'
-              : err.message,
-      })
+    res.status(status).json({
+      error:
+        status >= 500
+          ? 'Unexpected server error.'
+          : err.type === 'entity.parse.failed'
+            ? 'Invalid JSON.'
+            : err.message,
+    })
   })
   if (worker) engine.start()
   return {
