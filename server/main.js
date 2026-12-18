@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process'
 import { database } from './database.js'
 import { seed } from './seed.js'
 import { createApp } from './app.js'
@@ -42,7 +43,11 @@ try {
   }
   instance.server.listen(Number(PORT), HOST)
   await once(instance.server, 'listening')
-  console.log('HookProof running at http://' + HOST + ':' + PORT)
+  const url = 'http://' + (HOST === '::1' ? '[::1]' : HOST) + ':' + instance.server.address().port
+  console.log('HookProof running at ' + url)
+  if (dev && process.platform === 'win32' && process.argv.includes('--open')) {
+    execFile('explorer.exe', [url], () => {})
+  }
 } catch (error) {
   await shutdown()
   throw error
