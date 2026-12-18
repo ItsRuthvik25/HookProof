@@ -75,7 +75,18 @@ export function monitor(store, notify, sendMail) {
     const _id = circuitId(e)
     const circuit = await circuits.findOne({ _id })
     if (circuit?.until > new Date()) {
-      await store.events.updateOne({ _id: e._id }, { $set: { due: circuit.until, heldUntil: circuit.until } })
+      await store.events.updateOne(
+        { _id: e._id },
+        {
+          $set: { due: circuit.until, heldUntil: circuit.until, updated: new Date() },
+          $push: {
+            trace: {
+              $each: [{ kind: 'hold', label: 'Circuit open · waiting for probe', at: new Date() }],
+              $slice: -100,
+            },
+          },
+        }
+      )
       return false
     }
     if (circuit?.until) {

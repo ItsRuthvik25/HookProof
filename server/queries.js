@@ -12,7 +12,7 @@ export async function listEvents(store, query) {
   }
   const [items, total] = await Promise.all([
     store.events
-      .find(match, { projection: { body: 0, attempts: 0 } })
+      .find(match, { projection: { body: 0, attempts: 0, trace: 0, testHeaders: 0, 'dead.note': 0 } })
       .sort({ received: -1, _id: -1 })
       .skip((page - 1) * size)
       .limit(size)
@@ -28,7 +28,7 @@ export async function summary(store, range, mode) {
     span = Object.hasOwn(rangeMs, range) ? rangeMs[range] : rangeMs['24h']
   const start = end - span,
     width = span / 24
-  const [groups, failed, queued] = await Promise.all([
+  const [groups, failed, queued, prior, activeIncidents, deadCount, averages] = await Promise.all([
     store.events
       .aggregate([
         { $match: { ...scope, received: { $gte: new Date(start), $lte: new Date(end) } } },
@@ -49,6 +49,26 @@ export async function summary(store, range, mode) {
       .toArray(),
     store.events.countDocuments({ ...scope, status: 'failed' }),
     store.events.countDocuments({ ...scope, status: 'queued' }),
+    store.events
+      .aggregate([
+        { $match: { ...scope, received: { $gte: new Date(start - span), $lt: new Date(start) } } },
+        { $group: { _id: '$status', n: { $sum: 1 } } },
+      ])
+      .toArray(),
+    store.incidents.countDocuments({ ...scope, active: true }),
+    store.events.countDocuments({
+      ...scope,
+      status: 'failed',
+      'dead.state': { $in: ['Waiting', 'Quarantined'] },
+    }),
+    store.events
+      .aggregate([
+        {
+          $match: { ...scope, received: { $gte: new Date(start) }, status: { $in: ['failed', 'delivered'] } },
+        },
+        { $group: { _id: null, avg: { $avg: '$duration' } } },
+      ])
+      .toArray(),
   ])
   const buckets = Array.from({ length: 24 }, (_, i) => ({
     time: start + i * width,
@@ -67,5 +87,16 @@ export async function summary(store, range, mode) {
     bucket[status] += count
     bucket.total += count
   }
-  return { buckets, failed, queued, end }
+  const previous = Object.fromEntries(prior.map((v) => [v._id, v.n]))
+  previous.total = prior.reduce((s, v) => s + v.n, 0)
+  return {
+    buckets,
+    failed,
+    queued,
+    end,
+    previous,
+    activeIncidents,
+    deadCount,
+    latency: averages[0]?.avg ?? null,
+  }
 }

@@ -26,11 +26,20 @@ export async function database(uri, temporary = false) {
   const streams = db.collection('streams')
   const circuits = db.collection('circuits')
   const alerts = db.collection('alerts')
+  const audit = db.collection('audit')
+  const incidents = db.collection('incidents')
+  const templates = db.collection('templates')
   // Upgrade v1 records before switching the uniqueness boundary.
   await events.updateMany({ mode: { $exists: false } }, [
     { $set: { mode: { $cond: [{ $ifNull: ['$scenario', false] }, 'demo', 'live'] } } },
   ])
   await Promise.all([
+    incidents.createIndex({ key: 1 }, { unique: true, partialFilterExpression: { active: true } }),
+    incidents.createIndex({ mode: 1, updated: -1 }),
+    audit.createIndex({ at: -1 }),
+    audit.createIndex({ at: 1 }, { expireAfterSeconds: 90 * 86400 }),
+    events.createIndex({ mode: 1, 'dead.state': 1, 'dead.at': -1 }),
+    events.createIndex({ mode: 1, updated: -1 }),
     alerts.createIndex({ mode: 1, created: -1 }),
     alerts.createIndex({ created: 1 }, { expireAfterSeconds: 30 * 86400 }),
     events.createIndex({ mode: 1, received: -1, _id: -1 }),
@@ -52,6 +61,9 @@ export async function database(uri, temporary = false) {
   if (await events.indexExists('one_original')) await events.dropIndex('one_original')
   return {
     db,
+    incidents,
+    audit,
+    templates,
     circuits,
     alerts,
     events,

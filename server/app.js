@@ -1,3 +1,5 @@
+import { toolsApi, operatorAudit } from './tools.js'
+import { safeEvent } from './privacy.js'
 import { githubEvent } from './github.js'
 import { operations } from './operations.js'
 import { modeSchema } from './validation.js'
@@ -53,6 +55,10 @@ export async function createApp(
     await store.db.command({ ping: 1 })
     res.json({ ok: true })
   })
+  app.use('/hooks', (req, res, next) => {
+    req.arrived = new Date()
+    next()
+  })
   app.post(
     '/hooks/:slug',
     rateLimit({ limit: 300, windowMs: 60000 }),
@@ -74,7 +80,7 @@ export async function createApp(
       },
     }),
     async (req, res) => {
-      const e = await engine.ingest(req.ep, { ...normalize(req), body: req.raw })
+      const e = await engine.ingest(req.ep, { ...normalize(req), body: req.raw }, null, req.arrived)
       res.status(e.original ? 202 : 200).json({ id: e._id, status: e.status, originalId: e.originalId })
     }
   )
@@ -84,7 +90,7 @@ export async function createApp(
     express.raw({ type: 'application/json', limit: '2mb', inflate: false }),
     async (req, res) => {
       if (req.ep?.provider !== 'github') throw problem(401, 'GitHub endpoint required.')
-      const e = await engine.ingest(req.ep, githubEvent(req))
+      const e = await engine.ingest(req.ep, githubEvent(req), null, req.arrived)
       res.status(e.original ? 202 : 200).json({ id: e._id, status: e.status, originalId: e.originalId })
     }
   )
@@ -98,6 +104,8 @@ export async function createApp(
     },
     express.json({ limit: '3mb' })
   )
+  const writes=new Set()
+  api.use(operatorAudit(store,writes))
   api.get('/session', (req, res) => res.json({ signedIn: authorized(req), protected: !!password }))
   api.post(
     '/login',
@@ -121,6 +129,7 @@ export async function createApp(
     res.clearCookie('hp_session').sendStatus(204)
   })
   api.use((req, res, next) => (authorized(req) ? next() : next(problem(401, 'Sign in required.'))))
+  toolsApi(api, store, engine, emit)
   operations(api, store, engine, emit, sendMail)
   api.get('/summary', async (req, res) =>
     res.json(await summary(store, req.query.range, modeSchema.default('live').parse(req.query.mode)))
@@ -130,7 +139,7 @@ export async function createApp(
     const record = await events.findOne({ _id: req.params.id })
     if (!record) throw problem(404, 'Event not found.')
     if (record.original) record.duplicateCount = await events.countDocuments({ originalId: record._id })
-    res.json(record)
+    res.json(safeEvent(record))
   })
   api.post('/events/:id/replay', async (req, res) => {
     const record = await engine.replay(req.params.id)
@@ -220,6 +229,7 @@ export async function createApp(
       clearInterval(sweep)
       await io.close()
       await engine.stop()
+      await Promise.allSettled([...writes])
       await receiver.close()
     },
   }

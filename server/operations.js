@@ -1,3 +1,4 @@
+import { safeEvent } from './privacy.js'
 import { z } from 'zod'
 import { health } from './monitor.js'
 import { modeSchema, token, problem } from './validation.js'
@@ -56,6 +57,6 @@ export function operations(api, store, engine, emit, mail) {
       { mode, endpointId, type, received: { $lt: received }, status: 'delivered' },
       { sort: { received: -1 }, projection: { body: 1, received: 1, type: 1, eventId: 1 } }
     )
-    res.json({ previous })
+    res.json({ previous: safeEvent(previous) })
   })
 }
