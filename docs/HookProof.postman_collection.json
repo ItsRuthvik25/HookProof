@@ -1,0 +1,231 @@
+{
+  "info": {
+    "name": "HookProof local webhook demo",
+    "description": "Run against a local Sandbox endpoint. Set slug and secret first. Use a different eventId to start a fresh pair.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:4000"
+    },
+    {
+      "key": "slug",
+      "value": "payments"
+    },
+    {
+      "key": "secret",
+      "value": ""
+    },
+    {
+      "key": "eventId",
+      "value": "payment_1001"
+    },
+    {
+      "key": "stream",
+      "value": "order_1001"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Send original",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/hooks/{{slug}}",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-HookProof-Secret",
+            "value": "{{secret}}"
+          },
+          {
+            "key": "X-Event-Id",
+            "value": "{{eventId}}"
+          },
+          {
+            "key": "X-Event-Type",
+            "value": "payment.received"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"amount\": 1499,\n  \"currency\": \"INR\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Expected HTTP status\", function () { pm.response.to.have.status(202); });",
+              "pm.test(\"Receipt ID present\", function () { pm.expect(pm.response.json().id).to.be.a(\"string\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Send duplicate",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/hooks/{{slug}}",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-HookProof-Secret",
+            "value": "{{secret}}"
+          },
+          {
+            "key": "X-Event-Id",
+            "value": "{{eventId}}"
+          },
+          {
+            "key": "X-Event-Type",
+            "value": "payment.received"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"amount\": 1499,\n  \"currency\": \"INR\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Expected HTTP status\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Receipt ID present\", function () { pm.expect(pm.response.json().id).to.be.a(\"string\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Send newer update",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/hooks/{{slug}}",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-HookProof-Secret",
+            "value": "{{secret}}"
+          },
+          {
+            "key": "X-Event-Id",
+            "value": "{{eventId}}_v2"
+          },
+          {
+            "key": "X-Event-Type",
+            "value": "payment.received"
+          },
+          {
+            "key": "X-Stream-Id",
+            "value": "{{stream}}"
+          },
+          {
+            "key": "X-Sequence",
+            "value": "2"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"amount\": 1499,\n  \"currency\": \"INR\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Expected HTTP status\", function () { pm.response.to.have.status(202); });",
+              "pm.test(\"Receipt ID present\", function () { pm.expect(pm.response.json().id).to.be.a(\"string\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Send stale update",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/hooks/{{slug}}",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-HookProof-Secret",
+            "value": "{{secret}}"
+          },
+          {
+            "key": "X-Event-Id",
+            "value": "{{eventId}}_v1"
+          },
+          {
+            "key": "X-Event-Type",
+            "value": "payment.received"
+          },
+          {
+            "key": "X-Stream-Id",
+            "value": "{{stream}}"
+          },
+          {
+            "key": "X-Sequence",
+            "value": "1"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"amount\": 1499,\n  \"currency\": \"INR\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Expected HTTP status\", function () { pm.response.to.have.status(202); });",
+              "pm.test(\"Receipt ID present\", function () { pm.expect(pm.response.json().id).to.be.a(\"string\"); });"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
