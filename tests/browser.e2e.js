@@ -91,3 +91,100 @@ test(
     }
   }
 )
+
+test(
+  'Signed webhook setup, health export, alert inbox, comparison and batch recovery',
+  { timeout: 60000 },
+  async () => {
+    const store = await database(undefined, true)
+    const app = await createApp(store)
+    let browser
+    try {
+      app.app.use(express.static('dist'))
+      app.server.listen(0, '127.0.0.1')
+      await once(app.server, 'listening')
+      const base = 'http://127.0.0.1:' + app.server.address().port
+      browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+      const page = await browser.newPage({ viewport: { width: 1366, height: 810 } })
+      page.setDefaultTimeout(7000)
+      const errors = []
+      page.on('pageerror', (err) => errors.push(err.message))
+      const click = (name) => page.getByRole('button', { name, exact: true }).click()
+      const goto = (key) => page.locator('a[href="#' + key + '"]').click()
+      const text = (value) => page.getByText(value, { exact: true }).first().waitFor()
+      await page.goto(base)
+      await click('Connect GitHub')
+      await page.getByPlaceholder('owner/repository').fill('demo/store')
+      await page.locator('summary').click()
+      await page.getByLabel('Retry strategy').selectOption('fixed')
+      await page.getByLabel('Retry HTTP codes').fill('429,503')
+      await click('Create endpoint')
+      await click('Reveal webhook secret')
+      const secret = await page.locator('dialog pre').nth(1).innerText()
+      assert.equal(secret.length, 48)
+      await click('View live events')
+      const { createHmac, randomUUID } = await import('node:crypto')
+      const body = JSON.stringify({
+        repository: { full_name: 'demo/store' },
+        ref: 'refs/heads/main',
+        sender: { login: 'demo' },
+      })
+      const res = await fetch(base + '/hooks/github-live', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-GitHub-Delivery': randomUUID(),
+          'X-GitHub-Event': 'push',
+          'X-Hub-Signature-256': 'sha256=' + createHmac('sha256', secret).update(body).digest('hex'),
+        },
+        body,
+      })
+      assert.equal(res.status, 202)
+      await page.locator('tbody .delivered').first().waitFor()
+      await page.locator('tbody tr').first().click()
+      await text('GitHub HMAC verified')
+      await text('demo/store')
+      await click('Close')
+      await goto('health')
+      await text('100.0%')
+      const csv = page.waitForEvent('download')
+      await click('CSV')
+      assert.match((await csv).suggestedFilename(), /live-24h.csv$/)
+      await click('Send test event')
+      await page.getByLabel('JSON payload').fill('{"amount":12}')
+      await click('Send event')
+      await page.locator('dialog .badge').filter({ hasText: 'Delivered' }).waitFor()
+      await click('Edit a copy in simulator')
+      await page.getByLabel('JSON payload').fill('{"amount":"12"}')
+      await page.getByLabel('Scenario').selectOption('failure')
+      await click('Send event')
+      await page.locator('dialog .diagnosis').waitFor()
+      await click('Compare')
+      await text('Type changed')
+      await click('Close')
+      await goto('alerts')
+      await text('1 unread')
+      await click('Mark all read')
+      await text('0 unread')
+      await goto('events')
+      await click('Select page')
+      await click('Compare two')
+      await text('Type changed')
+      await click('Close')
+      await goto('failures')
+      await click('Select page')
+      await click('Replay selected')
+      await click('Confirm batch')
+      await text('No matching events')
+      await click('Live')
+      await goto('events')
+      await text('1–1 of 1 events')
+      await text('push')
+      assert.deepEqual(errors, [])
+    } finally {
+      await browser?.close()
+      await app.close()
+      await store.close()
+    }
+  }
+)

@@ -33,3 +33,7 @@ Run npm run check, then npx playwright install chromium and npm run test:ui. The
 **Why separate a replay from a duplicate?** Repeated sender IDs are untrusted arrivals. Replays are explicit operator actions on an existing original. They reuse the same key and append attempt history.
 
 **What would you improve next?** Add provider-specific signature verification, retention controls and a distributed stream lock before deploying multiple worker instances.
+
+## Version 2 checks
+
+The upgrade suite checks the published GitHub HMAC example, tampered bodies, repository scope, duplicate delivery IDs, secret rotation, Live and Demo isolation, circuit cooldowns and probes, alert suppression, custom retries, batch eligibility, JSON comparison and migration from the old unique index. The second browser workflow configures a GitHub endpoint, accepts a signed loopback delivery, downloads a health report, compares payloads, marks notifications read, replays a batch and verifies the live data stayed separate.

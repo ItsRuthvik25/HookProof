@@ -13,15 +13,27 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-if not exist node_modules\.bin\vite.cmd (
+if not exist package.json (
+  echo Extract the whole HookProof ZIP before running the launcher.
+  pause
+  exit /b 1
+)
+if not exist node_modules\.bin\vite.cmd goto install
+if exist node_modules\nodemailer\package.json goto run
+:install
+
   echo Installing packages for the first run...
-  call npm.cmd ci
+  if exist package-lock.json (
+    call npm.cmd ci
+  ) else (
+    call npm.cmd install
+  )
   if errorlevel 1 (
     echo Installation failed. Check your internet connection and npm installation.
     pause
     exit /b 1
   )
-)
+:run
 echo Keep this window open while using HookProof.
 call npm.cmd run dev -- --open
 if errorlevel 1 pause

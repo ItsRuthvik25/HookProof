@@ -1,4 +1,4 @@
-# HookProof
+# HookProof 2.0
 
 **A MERN webhook monitor, failure simulator and replay tool for a single workspace.**
 
@@ -20,6 +20,22 @@ Open [http://127.0.0.1:4000](http://127.0.0.1:4000). After installation, F5 in V
 - To start empty, copy `.env.example` to `.env` and set `SEED_DEMO=false` before your first launch. To use an existing MongoDB server, set `MONGODB_URI=mongodb://127.0.0.1:27017/hookproof` or the URI of a dedicated Atlas database. External databases start empty unless you set `SEED_DEMO=true`.
 - Port busy? Set `PORT=4100` in `.env`. Keep only one local instance running against the same data directory.
 - If MongoDB cannot download, use an existing database URI or set `MONGOMS_SYSTEM_BINARY` to the full path of a compatible mongod executable. Tests use a separate temporary database.
+
+## Start here
+
+The first view is **Live**. It counts incoming requests even if the selected destination is the local Sandbox. Empty metrics are expected until you send a request. **Demo** includes generated history and simulator runs. The mode switch changes the dashboard, log, failures, health and alerts. Endpoint configuration is shared. Simulator runs switch to Demo automatically and never forward to external destinations.
+
+- **Connect GitHub** walks through the receiver URL, secret and repository settings. See [the integration guide](docs/OPERATIONS.md) before connecting a real repository.
+- **Endpoint health** reports delivery success, response times, retry recoveries and circuit state. Download CSV or choose Print / PDF and save as PDF in the browser.
+- **Event log** supports two-record comparisons. The Compare tab in a receipt automatically selects its most recent earlier success of the same type on the same endpoint.
+- **Failed events** explains likely causes, shows corrective checks and supports batch replay. **Notifications** tracks failure and recovery. Email is optional.
+- **Endpoints** controls retry delays, timeouts, circuit thresholds, credential rotation and GitHub verification.
+
+## Upgrade from version 1
+
+Stop the previous server and extract this release to a new folder. The ZIP contains package.json and package-lock.json directly at its root. Open that folder in VS Code. Keep your previous project until you have verified the upgrade. If you used the bundled MongoDB, copy the old hidden .data folder while both apps are stopped, before first launch. Copy .env privately if you customized it. With an external database, use the original MONGODB_URI after backing it up. Avoid copying node_modules.
+
+Startup assigns the previous sample and simulator records to Demo and other ingress records to Live. It also upgrades the duplicate index. Keep just one running version per database. Existing generic endpoints keep their original incoming format. Create a separate GitHub endpoint to preserve existing integrations. Switching the format of an existing endpoint rotates its secret.
 
 ## Two-minute demonstration
 
@@ -50,9 +66,9 @@ Use Bash or Git Bash for this multiline command. A new ID returns HTTP 202 once 
 
 - **React, Vite, Inter and Lucide** render a responsive single-page dashboard. SVG charts aggregate data from the server into 24 time buckets. Selecting a metric filters the event log. The sidebar failure badge covers all time. Overview cards use the selected time window and each event's current status.
 - **Express and Node.js** validate JSON, check endpoint credentials and enqueue deliveries. Socket.IO signals when the browser needs fresh data. The dashboard also refreshes every 15 seconds.
-- **MongoDB** stores endpoints, event receipts and stream sequence numbers. A partial unique index permits one original per endpoint and event ID. A duplicate record points back to that original. A replay adds an attempt to the original.
+- **MongoDB** stores endpoints, event receipts and stream sequence numbers. A partial unique index permits one original per mode, endpoint and event ID. A duplicate record points back to that original. A replay adds an attempt to the original.
 - **Delivery worker** claims due records with an atomic update and a 30-second lease. Four queue slots poll every 300 ms. Connection errors, timeouts, 408, 429 and 5xx responses may retry after 2, 4 and 8 seconds according to the endpoint setting. The forced-failure simulation deliberately waits for manual recovery.
-- **Ordering** is optional. Supply both X-Stream-Id and X-Sequence. Each stream is scoped to an endpoint. A newer attempted sequence owns the stream even if its delivery fails. An older attempt is skipped. The owner can retry with the same sequence.
+- **Ordering** is optional. Supply both X-Stream-Id and X-Sequence. Each stream is scoped to its mode and endpoint. A newer attempted sequence owns the stream even if its delivery fails. An older attempt is skipped. The owner can retry with the same sequence.
 - **Replay** reuses the stored JSON, original destination name and idempotency key. The downstream service must honor this key for side-effect deduplication. A crash or timeout after downstream acceptance can cause another attempt. End-to-end exactly-once execution is not guaranteed.
 
 ## Configuration and hosting
@@ -69,9 +85,11 @@ For a production-style local build, run `npm run build` then `npm start`. Both t
 
 For a hosted demo set HOST to 0.0.0.0, configure MONGODB_URI and ADMIN_PASSWORD in your hosting service, and use `npm ci && npm run build` as the build command followed by `npm start`. Run one instance behind HTTPS with the original Host header and WebSocket support. Health path is /health. The optional container accepts environment variables at runtime.
 
-**Operating limits.** The local workspace trusts processes on your computer unless you configure a password. Keep it on loopback. Secrets are generated per endpoint and stored in the database for administrator retrieval. Payloads and the first 4 KiB of responses are stored as plaintext. Use synthetic data for assessment. Keep secrets out of screenshots and Git. There is no automatic data retention policy. Only the latest 40 attempts are retained per original. Pausing or deleting an endpoint stops new requests. History and queued deliveries remain. Avoid reassigning a destination name to an unrelated service because old replays resolve the name again.
+**Operating limits.** The local workspace trusts processes on your computer unless you configure a password. Keep it on loopback. Secrets are generated per endpoint and stored in the database for administrator retrieval. Payloads and the first 4 KiB of responses are stored as plaintext. Use synthetic data for assessment. Keep secrets out of screenshots and Git. Event payloads remain until removed from the database. Alerts expire after 30 days. Only the latest 40 attempts are retained per original. Pausing or deleting an endpoint stops new requests. History and queued deliveries remain. Avoid reassigning a destination name to an unrelated service because old replays resolve the name again.
 
-The receiver accepts a generic JSON protocol. A provider-specific signature adapter is needed for a vendor that cannot supply the required headers. This is a single-operator application. Multiple independent workers, tenant isolation, secret encryption and automatic retention would require additional engineering.
+The two incoming formats are generic JSON and signed GitHub JSON. Other vendors may need their own signature adapters. This is a single-operator application. Multiple independent workers, tenant isolation, secret encryption and automatic retention would require additional engineering.
+
+Configuration examples for SMTP are in .env.example. A fresh installation has no connected repository or email account. Read [Operations and setup](docs/OPERATIONS.md) for those steps.
 
 ## Test and review
 

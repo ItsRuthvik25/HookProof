@@ -215,3 +215,39 @@ test('Email only activates with an explicit configuration', () => {
   assert.equal(emailSender({}), null)
   assert.throws(() => emailSender({ SMTP_HOST: 'invalid' }))
 })
+
+test('Upgrading a v1 database keeps old events and splits the legacy index without data loss', async () => {
+  const { MongoMemoryServer } = await import('mongodb-memory-server-core')
+  const { MongoClient } = await import('mongodb')
+  const instance = await MongoMemoryServer.create({
+    binary: { version: process.env.MONGOMS_VERSION || '7.0.24' },
+    instance: { args: process.platform === 'win32' ? [] : ['--nounixsocket'] },
+  })
+  const uri = instance.getUri('upgrade')
+  const raw = new MongoClient(uri)
+  let migrated
+  try {
+    const records = raw.db().collection('events')
+    await records.createIndex(
+      { endpointId: 1, eventId: 1 },
+      { unique: true, partialFilterExpression: { original: true }, name: 'one_original' }
+    )
+    const original = { endpointId: 'old', original: true }
+    await records.insertMany([
+      { ...original, eventId: 'one', scenario: 'sample' },
+      { ...original, eventId: 'two', scenario: null },
+      { ...original, eventId: 'three', scenario: 'success' },
+    ])
+    migrated = await database(uri)
+    assert.equal(await records.countDocuments({ mode: 'demo' }), 2)
+    assert.equal(await records.countDocuments({ mode: 'live' }), 1)
+    assert.equal(await records.indexExists('one_original'), false)
+    await records.insertOne({ ...original, eventId: 'one', mode: 'live' })
+    assert.equal(await records.countDocuments(), 4)
+    await assert.rejects(records.insertOne({ ...original, eventId: 'one', mode: 'live' }), { code: 11000 })
+  } finally {
+    await raw.close()
+    await migrated?.close()
+    await instance.stop()
+  }
+})

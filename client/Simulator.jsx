@@ -94,8 +94,8 @@ export function Simulator({ endpoints, close, saved, create, initial }) {
               </label>
             </div>
             <p className="scenario-help">
-              {scenario === 'transient' && !ep.retries
-                ? 'Automatic retries are disabled on this endpoint. This test will fail.'
+              {scenario === 'transient' && (!ep.retries || (ep.retryCodes && !ep.retryCodes.includes(503)))
+                ? 'HTTP 503 retries are disabled on this endpoint. This test will fail.'
                 : scenarios[scenario][1]}
             </p>
             <label>

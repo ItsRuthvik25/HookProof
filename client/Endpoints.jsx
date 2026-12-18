@@ -141,8 +141,8 @@ export function EndpointForm({ initial, targets, close, saved, github, setup }) 
             Accept incoming events
           </label>
           <p>
-            Sandbox delivers locally. Add trusted HTTPS destinations through FORWARD_TARGETS in the server
-            environment.
+            Settings apply to both modes. Sandbox delivers locally. Add trusted HTTPS destinations through
+            FORWARD_TARGETS in the server environment.
           </p>
           {error && (
             <p className="error" role="alert">
