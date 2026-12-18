@@ -26,7 +26,7 @@ Run npm run check, then npx playwright install chromium and npm run test:ui. The
 
 ## Interview questions
 
-**How does HookProof prevent duplicates?** MongoDB accepts one original per endpoint and sender ID using a partial unique index. Additional receipts are stored with a reference to the original and never enter the worker.
+**How does HookProof prevent duplicates?** MongoDB accepts one original per mode, endpoint and sender ID using a partial unique index. Additional receipts are stored with a reference to the original and never enter the worker.
 
 **What happens if the worker crashes?** A claim expires after 30 seconds. Another attempt can then run. If the receiver processed the first request before the crash, it should honor the stable idempotency key to avoid applying that action twice.
 
@@ -37,3 +37,11 @@ Run npm run check, then npx playwright install chromium and npm run test:ui. The
 ## Version 2 checks
 
 The upgrade suite checks the published GitHub HMAC example, tampered bodies, repository scope, duplicate delivery IDs, secret rotation, Live and Demo isolation, circuit cooldowns and probes, alert suppression, custom retries, batch eligibility, JSON comparison and migration from the old unique index. The second browser workflow configures a GitHub endpoint, accepts a signed loopback delivery, downloads a health report, compares payloads, marks notifications read, replays a batch and verifies the live data stayed separate.
+
+## Version 3 checks
+
+The final suite exercises Playground validation, masked templates, duplicate traces, exact forwarding and replay of live JSON, incident escalation and closure, quarantine, scheduling, retry exhaustion, anomaly thresholds and refusal of external destinations by the local probe. The scheduling test checks that an early worker cannot claim the delivery, then advances its due time in the isolated test database.
+
+The third browser workflow submits invalid JSON, loads a failure example, verifies the masked cURL preview, saves a template and submits an HTTP 422 test. It pins the trace, checks quarantine, releases the receipt, confirms replay and resolves the incident. It checks the audit entry, theme persistence and layout at 390 pixels.
+
+For a manual Live smoke test, start the app and run `npm run live:local` from a second terminal. Expect a 202 receipt and a separate 200 Sandbox response. Check the Live event log for local.probe. Run `npm run demo` to compare with one original and four duplicates in Demo mode.

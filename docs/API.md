@@ -1,6 +1,37 @@
 # HookProof API
 
-## Version 2
+## Version 3
+
+The following paths are under /api. They require an operator session when a password is configured. Use mode=live or mode=demo on operational reads. The default is live. Pages start at 1.
+
+| Method | Path | Operation |
+| --- | --- | --- |
+| GET | /flow?mode=demo&pin={id} | Latest 16 traced receipts plus the optional pinned receipt in the same mode. Excludes payloads |
+| GET | /anomalies?mode=demo | Twelve reference windows and one current window for each metric and endpoint |
+| GET | /incidents?mode=demo&view=open&page=1 | Page of 20 incidents. View can be open, resolved or all. Includes overall open count and mean resolution time in ms |
+| PATCH | /incidents/{id} | Supply state and message. Use Investigating, Identified, Monitoring or Resolved. A resolution needs a note |
+| GET | /dead?mode=demo&state=Waiting&page=1 | Page of 20 records. States are Waiting, Quarantined, Archived, Scheduled or Recovered |
+| PATCH | /dead/{id} | Supply state, priority and message. State is Waiting, Quarantined or Archived. Priority is Normal or High |
+| POST | /dead/{id}/schedule | Supply integer minutes from 1 through 10080. Returns 202 and the UTC due time |
+| GET | /audit?page=1 | Page of 25 actions across all modes |
+| POST | /playground/preview | Validate and mask a draft without submitting it |
+| POST | /playground | Submit the draft to the Demo sandbox. Returns 202 for a new receipt and 200 for a duplicate |
+| GET | /playground | Latest 12 playground receipts and masked drafts |
+| POST | /templates | Supply name, up to 50 characters, and request containing a draft |
+| GET | /templates | Latest 40 saved templates |
+| DELETE | /templates/{id} | Remove a template |
+
+Example playground draft with configurable response code and delay follows. Replace the endpoint ID with one from GET /api/endpoints.
+
+```json
+{"endpointId":"REPLACE_WITH_ENDPOINT_UUID","eventId":"demo_125","type":"order.created","payload":{"amount":250},"headers":{"X-Test-Source":"review"},"code":422,"delay":200}
+```
+
+A draft must fit in 64 KiB. It permits up to eight X-Test- headers, JSON object payloads, HTTP response codes 200–202 or 400–599 and a delay from 0 to 2500 ms. No arbitrary destination URL is accepted. The Sandbox will return 200 on a manual replay of a playground failure. Automatic retries keep the configured test code. Quarantine and archive protect all replay routes including batch operations.
+
+GET /api/events/{id} returns the masked body, response previews and trace. GET /api/summary adds previous-period counts, current activeIncidents and deadCount, and latency in ms. The local command sends X-HookProof-Require-Sandbox with value 1 on generic ingress to prevent forwarding its synthetic sample outside the Sandbox.
+
+## Health, notifications and endpoint configuration
 
 Dashboard queries default to live. Use mode=demo for generated history and simulator traffic. The following operations require an operator session when the workspace is password protected.
 
@@ -11,7 +42,7 @@ Dashboard queries default to live. Use mode=demo for generated history and simul
 | POST | /api/alerts/read?mode=live | Mark all alerts in this mode as read |
 | POST | /api/endpoints/{id}/rotate | Invalidate a secret and issue another. Fetch it using the existing secret route |
 | GET | /api/events/{id}/reference | Previous delivered event for this mode, endpoint and event type |
-| POST | /api/bulk-replay | Accept mode and ids, an array of 1–50 receipt UUIDs. Return accepted and skipped lists. Only failed originals qualify |
+| POST | /api/bulk-replay | Accept mode and ids, an array of 1–50 receipt UUIDs. Return accepted and skipped lists. Only eligible failed originals qualify |
 
 Create or update a GitHub endpoint using a body like the following. Omit repository to allow all senders with a valid signature for this secret.
 
@@ -58,8 +89,8 @@ The same-origin dashboard API uses a session cookie if ADMIN_PASSWORD is configu
 | GET | /api/endpoints/{id}/secret | Reveal the endpoint secret |
 | GET | /api/summary | Return 24 activity buckets for range 1h, 24h or 7d |
 | GET | /api/events | Filter by q, status, endpointId and range. Page defaults to 1 and size to 12, maximum 100 |
-| GET | /api/events/{id} | Fetch one receipt including payload and delivery history |
-| POST | /api/events/{id}/replay | Queue an original with status delivered or failed. Other states return 409 |
+| GET | /api/events/{id} | Fetch one receipt including masked payload and delivery history |
+| POST | /api/events/{id}/replay | Queue an eligible delivered or failed original. Quarantined and archived records return 409 |
 | POST | /api/simulate | Run a sandbox scenario and return the primary receipt ID |
 
 Example endpoint and simulation bodies follow. The endpoint path must have 3–48 lowercase letters, numbers or internal hyphens.
