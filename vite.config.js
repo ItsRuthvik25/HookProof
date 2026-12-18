@@ -3,5 +3,5 @@ export default defineConfig({
   root: 'client',
   publicDir: '../public',
   build: { outDir: '../dist', emptyOutDir: true },
-  esbuild: { jsx: 'automatic' }
+  esbuild: { jsx: 'automatic' },
 })
