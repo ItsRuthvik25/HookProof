@@ -96,7 +96,7 @@ export async function createApp(
       if (!allowed(req)) throw problem(403, 'Open the dashboard on its configured host.')
       next()
     },
-    express.json({ limit: '64kb' })
+    express.json({ limit: '3mb' })
   )
   api.get('/session', (req, res) => res.json({ signedIn: authorized(req), protected: !!password }))
   api.post(
@@ -123,7 +123,7 @@ export async function createApp(
   api.use((req, res, next) => (authorized(req) ? next() : next(problem(401, 'Sign in required.'))))
   operations(api, store, engine, emit, sendMail)
   api.get('/summary', async (req, res) =>
-    res.json(await summary(store, req.query.range, modeSchema.optional().parse(req.query.mode)))
+    res.json(await summary(store, req.query.range, modeSchema.default('live').parse(req.query.mode)))
   )
   api.get('/events', async (req, res) => res.json(await listEvents(store, req.query)))
   api.get('/events/:id', async (req, res) => {

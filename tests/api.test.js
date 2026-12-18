@@ -145,17 +145,17 @@ test('A transient 503 schedules a bounded automatic retry', async () => {
 
 test('Simulator and search preserve duplicates, latest status and pagination', async () => {
   const entry = await simulate('duplicate')
-  const matches = (await request('/api/events?size=2&status=duplicate&q=' + entry.eventId)).result
+  const matches = (await request('/api/events?mode=demo&size=2&status=duplicate&q=' + entry.eventId)).result
   assert.equal(matches.total, 4)
   assert.equal(matches.items.length, 2)
   assert.ok(matches.items.every((e) => e.originalId === entry._id && e.body === undefined))
   assert.equal((await request('/api/events?q=%5B.*')).result.total, 0)
   assert.equal((await simulate('stale')).status, 'stale')
-  const stats = (await request('/api/summary?range=1h')).result
+  const stats = (await request('/api/summary?mode=demo&range=1h')).result
   assert.equal(stats.buckets.length, 24)
   assert.equal(
     stats.buckets.reduce((s, b) => s + b.total, 0),
-    await store.events.countDocuments()
+    await store.events.countDocuments({ mode: 'demo' })
   )
 })
 

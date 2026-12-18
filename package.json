@@ -11,7 +11,7 @@
     "dev": "node --env-file-if-exists=.env server/main.js --dev",
     "build": "vite build",
     "start": "node --env-file-if-exists=.env server/main.js",
-    "test": "node --test tests/api.test.js",
+    "test": "node --test tests/api.test.js tests/upgrade.test.js",
     "check": "npm test && npm run build",
     "demo": "node --env-file-if-exists=.env scripts/demo.js",
     "test:ui": "node --test tests/browser.e2e.js",

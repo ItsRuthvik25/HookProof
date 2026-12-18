@@ -1,3 +1,4 @@
+import { Welcome } from './Operations'
 import { useState } from 'react'
 import { Activity, CircleCheck, CircleX, Copy, ArrowUpRight, ArrowRight } from 'lucide-react'
 import { format, useData, Pending } from './common'
@@ -173,8 +174,8 @@ function Chart({ buckets, range }) {
     </section>
   )
 }
-export function Overview({ summary, range, revision, browse, inspect, replay }) {
-  const list = useData('/events?size=6&range=' + range, revision)
+export function Overview({ mode, connect, demo, guide, summary, range, revision, browse, inspect, replay }) {
+  const list = useData('/events?mode=' + mode + '&size=6&range=' + range, revision)
   if (!summary.data) return <Pending error={summary.error} />
   const { buckets } = summary.data
   return (
@@ -205,7 +206,11 @@ export function Overview({ summary, range, revision, browse, inspect, replay }) 
           )
         })}
       </div>
-      <Chart buckets={buckets} range={range} />
+      {mode === 'live' && !buckets.some((b) => b.total) ? (
+        <Welcome connect={connect} demo={demo} guide={guide} />
+      ) : (
+        <Chart buckets={buckets} range={range} />
+      )}
       <section className="panel table-panel">
         <header className="spread row">
           <h2>Recent events</h2>

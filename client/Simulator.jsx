@@ -17,13 +17,15 @@ const examples = {
   Linear: ['issue.created', { id: 'HP-48', title: 'Review incoming events' }],
 }
 
-export function Simulator({ endpoints, close, saved, create }) {
+export function Simulator({ endpoints, close, saved, create, initial }) {
   const active = endpoints.filter((e) => e.enabled)
-  const [ep, choose] = useState(active[0])
+  const [ep, choose] = useState(active.find((e) => e._id === initial?.endpointId) || active[0])
   const sample = (e) =>
     Object.hasOwn(examples, e?.name) ? examples[e.name] : ['test.received', { message: 'Hello, HookProof!' }]
-  const [type, rename] = useState(sample(ep)[0])
-  const [payload, edit] = useState(JSON.stringify(sample(ep)[1], null, 2))
+  const [type, rename] = useState(initial?.type ?? sample(ep)[0])
+  const [payload, edit] = useState(
+    initial ? JSON.stringify(JSON.parse(initial.body), null, 2) : JSON.stringify(sample(ep)[1], null, 2)
+  )
   const [scenario, select] = useState('success')
   const [error, warn] = useState('')
   const [busy, pending] = useState(false)
@@ -59,7 +61,7 @@ export function Simulator({ endpoints, close, saved, create }) {
           <div className="modal-body stack">
             <div className="notice row">
               <FlaskConical size={18} />
-              Tests use a local receiver, even for external destinations.
+              Sending switches to Demo mode. Payloads go only to the local receiver.
             </div>
             <div className="pair">
               <label>

@@ -1,3 +1,4 @@
+import { Diagnosis, Reference, Selection } from './Operations'
 import { useEffect, useState } from 'react'
 import {
   ChevronLeft,
@@ -28,10 +29,12 @@ import {
 } from './common'
 
 export const canReplay = (e) => ['failed', 'delivered'].includes(e.status)
-export function EventTable({ list, inspect, replay }) {
+export function EventTable({ list, inspect, replay, selected, toggle }) {
   if (!list.data) return <Pending error={list.error} />
   if (!list.data.items.length)
-    return <Blank title="No matching events" text="Try another filter or send a test event." />
+    return (
+      <Blank title="No matching events" text="Change the time range or check the selected traffic mode." />
+    )
   return (
     <div className="table-scroll">
       <table>
@@ -50,6 +53,16 @@ export function EventTable({ list, inspect, replay }) {
           {list.data.items.map((e) => (
             <tr key={e._id} onClick={() => inspect(e._id)}>
               <td>
+                {selected && (
+                  <input
+                    className="pick"
+                    type="checkbox"
+                    checked={selected.includes(e._id)}
+                    aria-label={'Select ' + e.eventId}
+                    onClick={(ev) => ev.stopPropagation()}
+                    onChange={() => toggle(e._id)}
+                  />
+                )}
                 <button className="quiet event-name" title={e.type + ' · ' + e.source}>
                   <Brand source={e.source} />
                   <span>{e.type}</span>
@@ -88,7 +101,10 @@ export function EventTable({ list, inspect, replay }) {
   )
 }
 
-export function Events({ endpoints, revision, inspect, replay, filters, update, failed }) {
+export function Events({ mode, refresh, endpoints, revision, inspect, replay, filters, update, failed }) {
+  const [selected, setSelected] = useState([])
+  const toggle = (id) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]))
+  useEffect(() => setSelected([]), [filters])
   const [query, setQuery] = useState(filters.q)
   const change = (patch) => update((prev) => ({ ...prev, page: 1, ...patch }))
   useEffect(() => {
@@ -97,7 +113,7 @@ export function Events({ endpoints, revision, inspect, replay, filters, update, 
     return () => clearTimeout(handle)
   }, [query, filters.q])
   const list = useData(
-    '/events?' + new URLSearchParams({ ...filters, ...(failed && { status: 'failed' }) }),
+    '/events?' + new URLSearchParams({ mode, ...filters, ...(failed && { status: 'failed' }) }),
     revision
   )
   const data = list.data
@@ -110,7 +126,7 @@ export function Events({ endpoints, revision, inspect, replay, filters, update, 
           <input
             aria-label="Search events"
             type="search"
-            maxLength={100}
+            maxLength={120}
             placeholder="Search event, source or ID"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -132,7 +148,15 @@ export function Events({ endpoints, revision, inspect, replay, filters, update, 
           onChange={(endpointId) => change({ endpointId })}
         />
       </div>
-      <EventTable list={list} inspect={inspect} replay={replay} />
+      <Selection
+        items={data?.items || []}
+        selected={selected}
+        setSelected={setSelected}
+        failed={failed}
+        mode={mode}
+        refresh={refresh}
+      />
+      <EventTable list={list} inspect={inspect} replay={replay} selected={selected} toggle={toggle} />
       {data && (
         <footer className="row spread pagination">
           <span>
@@ -169,7 +193,7 @@ export function Events({ endpoints, revision, inspect, replay, filters, update, 
   )
 }
 
-export function Inspector({ id, revision, inspect, replay, close, receipts }) {
+export function Inspector({ id, revision, inspect, replay, close, receipts, retest }) {
   const { data: e, error } = useData('/events/' + id, revision)
   const [tab, setTab] = useState('Payload')
   const last = e?.attempts.at(-1)
@@ -216,22 +240,31 @@ export function Inspector({ id, revision, inspect, replay, close, receipts }) {
             )}
             {e.status === 'queued' && (
               <div className="notice">
-                Waiting for delivery{last ? ' after a failed attempt' : ''}. This view updates automatically.
+                {e.heldUntil ? 'Circuit paused delivery until ' + time(e.heldUntil) : 'Waiting for delivery'}.
+                This view updates automatically.
               </div>
             )}
-            {e.status === 'failed' && (
-              <div className="notice danger-text">
-                {e.scenario === 'failure'
-                  ? 'The test receiver returned 503. Replay this event to simulate recovery.'
-                  : 'Delivery failed. Inspect the response before replaying.'}
-              </div>
-            )}
+            <Diagnosis event={e} />
             <dl>
               <dt>Event ID</dt>
               <dd className="row mono">
                 {e.eventId}
                 <CopyButton label="Copy event ID" value={e.eventId} />
               </dd>
+              <dt>Traffic</dt>
+              <dd>{e.mode === 'live' ? 'Live request' : 'Demo'}</dd>
+              {e.github && (
+                <>
+                  <dt>Signature</dt>
+                  <dd className="ok">GitHub HMAC verified</dd>
+                  <dt>Repository</dt>
+                  <dd>{e.github.repository || '—'}</dd>
+                  <dt>Sender</dt>
+                  <dd>{e.github.actor || '—'}</dd>
+                  <dt>Activity</dt>
+                  <dd>{e.github.action || e.github.ref || e.type}</dd>
+                </>
+              )}
               <dt>Endpoint</dt>
               <dd className="mono">/hooks/{e.slug}</dd>
               <dt>Destination</dt>
@@ -256,7 +289,7 @@ export function Inspector({ id, revision, inspect, replay, close, receipts }) {
               )}
             </dl>
             <nav className="tabs row">
-              {['Payload', 'Headers', 'Response', 'Attempts'].map((name) => (
+              {['Payload', 'Headers', 'Response', 'Attempts', 'Compare'].map((name) => (
                 <button
                   key={name}
                   className={'quiet ' + (tab === name ? 'chosen' : '')}
@@ -266,7 +299,15 @@ export function Inspector({ id, revision, inspect, replay, close, receipts }) {
                 </button>
               ))}
             </nav>
-            {tab === 'Payload' && <Snippet text={pretty(e.body)} />}
+            {tab === 'Compare' && <Reference event={e} />}
+            {tab === 'Payload' && (
+              <>
+                <Snippet text={pretty(e.body)} />
+                <button className="retest" onClick={() => retest(e)}>
+                  Edit a copy in simulator
+                </button>
+              </>
+            )}
             {tab === 'Headers' && (
               <>
                 <p>Delivery headers · secrets excluded</p>

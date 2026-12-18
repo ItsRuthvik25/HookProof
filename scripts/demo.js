@@ -23,9 +23,9 @@ try {
     payload: { order_id: 'HP-42', amount: 1499, currency: 'INR' },
   })
   const record = await call('/events/' + id)
-  const { items } = await call('/events?q=' + record.eventId)
+  const { items } = await call('/events?mode=demo&q=' + record.eventId)
   console.table(items.map((e) => ({ eventId: e.eventId, status: e.status, http: e.code })))
-  console.log('Open Event log and search for', record.eventId)
+  console.log('Switch to Demo, open Event log and search for', record.eventId)
 } catch (error) {
   console.error(error.message === 'fetch failed' ? 'Start HookProof with npm run dev first.' : error.message)
   process.exitCode = 1

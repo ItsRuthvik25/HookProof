@@ -82,7 +82,7 @@ test(
       await button('Close').click()
       await button('Open navigation').click()
       await link('API guide').click()
-      await text('1. Choose an endpoint')
+      await text('1. Choose a generic JSON endpoint')
       assert.deepEqual(errors, [])
     } finally {
       await browser?.close()

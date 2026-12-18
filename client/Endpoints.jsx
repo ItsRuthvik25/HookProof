@@ -1,18 +1,24 @@
 import { useState } from 'react'
-import { Pencil, Trash2, KeyRound, EyeOff, ArrowRight } from 'lucide-react'
+import { Github, Pencil, Trash2, KeyRound, EyeOff, ArrowRight } from 'lucide-react'
 import { api, Brand, CopyButton, Blank, Modal, Snippet, useData, Pending } from './common'
 
-export function EndpointForm({ initial, targets, close, saved }) {
+export function EndpointForm({ initial, targets, close, saved, github, setup }) {
+  const [provider, choose] = useState(initial?.provider || (github ? 'github' : 'generic'))
   const [error, warn] = useState('')
   const [busy, pending] = useState(false)
   async function submit(event) {
     event.preventDefault()
     const body = Object.fromEntries(new FormData(event.target))
     body.enabled = body.enabled === 'on'
-    body.retries = Number(body.retries)
+    for (const key of ['retries', 'threshold', 'delay', 'maxDelay', 'cooldown', 'timeout'])
+      body[key] = Number(body[key])
+    if (body.retryCodes.trim() && !/^\s*[45]\d{2}(?:\s*,\s*[45]\d{2})*\s*$/.test(body.retryCodes))
+      return warn('Use HTTP codes from 400 to 599 separated by commas.')
+    body.retryCodes = body.retryCodes.trim() ? body.retryCodes.split(',').map(Number) : null
     pending(true)
     try {
-      await api('/endpoints' + (initial ? '/' + initial._id : ''), initial ? 'PUT' : 'POST', body)
+      const ep = await api('/endpoints' + (initial ? '/' + initial._id : ''), initial ? 'PUT' : 'POST', body)
+      if (provider === 'github' && initial?.provider !== 'github') return setup(ep)
       saved(initial ? 'Endpoint updated' : 'Endpoint created')
     } catch (err) {
       warn(err.message)
@@ -21,33 +27,51 @@ export function EndpointForm({ initial, targets, close, saved }) {
     }
   }
   return (
-    <Modal title={initial ? 'Edit endpoint' : 'New endpoint'} close={close}>
+    <Modal title={initial ? 'Edit endpoint' : 'New endpoint'} close={close} wide>
       <form onSubmit={submit}>
         <div className="modal-body stack">
           <label>
-            Name
-            <input
-              name="name"
-              placeholder="Order service"
-              required
-              minLength={2}
-              maxLength={48}
-              defaultValue={initial?.name}
-            />
+            Incoming format
+            <select name="provider" value={provider} onChange={(e) => choose(e.target.value)}>
+              <option value="generic">Generic JSON · Secret header</option>
+              <option value="github">GitHub · Signed webhook</option>
+            </select>
           </label>
-          <label>
-            Endpoint path
-            <div className="prefix">
-              <span>/hooks/</span>
+          {initial && (initial.provider || 'generic') !== provider && (
+            <p className="error">Changing provider rotates the secret. Update the sender after saving.</p>
+          )}
+          {provider === 'github' && (
+            <label>
+              Repository filter (optional)
+              <input name="repository" defaultValue={initial?.repository} placeholder="owner/repository" />
+            </label>
+          )}
+          <div className="pair">
+            <label>
+              Name
               <input
-                name="slug"
+                name="name"
+                placeholder="Order service"
                 required
-                placeholder="order-service"
+                minLength={2}
                 maxLength={48}
-                defaultValue={initial?.slug}
+                defaultValue={initial?.name ?? (github ? 'GitHub' : '')}
               />
-            </div>
-          </label>
+            </label>
+            <label>
+              Endpoint path
+              <div className="prefix">
+                <span>/hooks/</span>
+                <input
+                  name="slug"
+                  required
+                  placeholder="order-service"
+                  maxLength={48}
+                  defaultValue={initial?.slug ?? (github ? 'github-live' : '')}
+                />
+              </div>
+            </label>
+          </div>
           <div className="pair">
             <label>
               Destination
@@ -60,7 +84,7 @@ export function EndpointForm({ initial, targets, close, saved }) {
             <label>
               Automatic retries
               <select name="retries" defaultValue={initial?.retries ?? 2}>
-                {[0, 1, 2, 3].map((n) => (
+                {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
                   <option key={n} value={n}>
                     {n || 'Off'}
                   </option>
@@ -68,6 +92,50 @@ export function EndpointForm({ initial, targets, close, saved }) {
               </select>
             </label>
           </div>
+          <details className="policy">
+            <summary>Retry policy &amp; circuit breaker</summary>
+            <div className="pair">
+              <label>
+                Retry strategy
+                <select name="strategy" defaultValue={initial?.strategy || 'exponential'}>
+                  <option value="exponential">Exponential</option>
+                  <option value="linear">Linear</option>
+                  <option value="fixed">Fixed</option>
+                </select>
+              </label>
+              {[
+                ['delay', 'First delay (s)', 2, 1, 300],
+                ['maxDelay', 'Max delay (s)', 300, 1, 3600],
+                ['timeout', 'Timeout (s)', 5, 1, 15],
+                ['threshold', 'Open after failures', 3, 1, 20],
+                ['cooldown', 'Cooldown (s)', 30, 5, 3600],
+              ].map(([key, label, value, min, max]) => (
+                <label key={key}>
+                  {label}
+                  <input
+                    name={key}
+                    type="number"
+                    required
+                    min={min}
+                    max={max}
+                    defaultValue={initial?.[key] ?? value}
+                  />
+                </label>
+              ))}
+            </div>
+            <label>
+              Retry HTTP codes
+              <input
+                name="retryCodes"
+                placeholder="Default · 408, 429 and all 5xx"
+                defaultValue={initial?.retryCodes?.join(', ')}
+              />
+            </label>
+            <p>
+              Connection errors also qualify. A failed run counts once after retries. The next queued delivery
+              tests recovery after cooldown.
+            </p>
+          </details>
           <label className="check">
             <input name="enabled" type="checkbox" defaultChecked={initial?.enabled ?? true} />
             Accept incoming events
@@ -107,8 +175,19 @@ function Secret({ id }) {
   )
 }
 
-function EndpointCard({ ep, edit, remove, browse }) {
+function EndpointCard({ ep, edit, remove, browse, setup }) {
   const [show, reveal] = useState(false)
+  const [rotate, ask] = useState(false)
+  const [error, warn] = useState('')
+  async function changeSecret() {
+    try {
+      await api('/endpoints/' + ep._id + '/rotate', 'POST')
+      reveal(false)
+      ask(false)
+    } catch (e) {
+      warn(e.message)
+    }
+  }
   const url = location.origin + '/hooks/' + ep.slug
   return (
     <article className="panel endpoint">
@@ -130,9 +209,42 @@ function EndpointCard({ ep, edit, remove, browse }) {
         <CopyButton value={url} label="Copy endpoint URL" />
       </div>
       <p>
-        {ep.target} · {ep.retries} automatic {ep.retries === 1 ? 'retry' : 'retries'}
+        {ep.provider === 'github' ? 'GitHub HMAC' : 'Generic JSON'} · {ep.target} · {ep.retries} automatic{' '}
+        {ep.retries === 1 ? 'retry' : 'retries'}
       </p>
-      {show && <Secret id={ep._id} />}
+      <div className="row spread ep-links">
+        <span>
+          {ep.strategy || 'Exponential'} · circuit at {ep.threshold ?? 3} failures
+        </span>
+        {ep.provider === 'github' && (
+          <button className="quiet link" onClick={() => setup(ep)}>
+            <Github size={15} />
+            Setup
+          </button>
+        )}
+      </div>
+      {show && (
+        <>
+          <Secret id={ep._id} />
+          <button className="quiet link" onClick={() => ask(true)}>
+            Rotate secret
+          </button>
+        </>
+      )}
+      {rotate && (
+        <Modal title="Rotate endpoint secret?" close={() => ask(false)}>
+          <div className="modal-body">
+            The current secret will stop working. Update the sender immediately after rotation.
+            {error && <p className="error">{error}</p>}
+          </div>
+          <footer className="modal-foot row end">
+            <button onClick={() => ask(false)}>Cancel</button>
+            <button className="danger" onClick={changeSecret}>
+              Rotate now
+            </button>
+          </footer>
+        </Modal>
+      )}
       <footer className="row">
         <button className="quiet" onClick={() => reveal(!show)}>
           {show ? <EyeOff size={15} /> : <KeyRound size={15} />}
@@ -178,11 +290,16 @@ export function Endpoints({ endpoints, ...actions }) {
 }
 
 export function Guide({ endpoints, open }) {
-  const sample = endpoints.find((e) => e.enabled)
+  const sample = endpoints.find((e) => e.enabled && e.provider !== 'github')
   const url = location.origin + '/hooks/' + (sample?.slug || 'example')
   return (
     <section className="panel guide stack">
-      <h2>1. Choose an endpoint</h2>
+      <h2>Receive signed GitHub events</h2>
+      <p>
+        Choose GitHub as the incoming format of an endpoint. Open Setup on its card for a repository
+        walkthrough. Live mode shows accepted requests, including GitHub ping deliveries.
+      </p>
+      <h2>1. Choose a generic JSON endpoint</h2>
       <p>
         Open Endpoints and copy the URL and secret of an active receiver. Use a Sandbox destination while
         testing. It receives real HTTP requests locally.
@@ -215,8 +332,9 @@ export function Guide({ endpoints, open }) {
         must have a higher sequence. Late events stay in the log without reaching the destination.
       </p>
       <p>
-        Connection errors, HTTP 408, 429 and 5xx can retry after 2, 4 and 8 seconds. Use the simulator for
-        controlled failures. Replay keeps the same idempotency key and records another attempt.
+        By default, connection errors, HTTP 408, 429 and 5xx can retry with exponential backoff. Edit the
+        endpoint to set the retry count and delays. Use the simulator for controlled failures. Replay keeps
+        the same idempotency key and records another attempt.
       </p>
       <h2>4. Connect a service</h2>
       <p>
@@ -225,5 +343,59 @@ export function Guide({ endpoints, open }) {
         response previews are stored in MongoDB.
       </p>
     </section>
+  )
+}
+
+export function GitHubSetup({ ep, close, openLog }) {
+  const local =
+    location.protocol !== 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
+  const [visible, show] = useState(false)
+  return (
+    <Modal title="Connect GitHub" close={close} wide>
+      <div className="modal-body stack">
+        <p>
+          Open your repository on GitHub, then go to <b>Settings → Webhooks → Add webhook</b>.
+        </p>
+        <div>
+          <h3>1. Payload URL</h3>
+          <Snippet text={(local ? 'https://YOUR-PUBLIC-HOST' : location.origin) + '/hooks/' + ep.slug} />
+          {local && (
+            <p className="notice">
+              Replace the placeholder with your public HTTPS receiver. GitHub cannot reach localhost. Keep
+              dashboard access protected.
+            </p>
+          )}
+        </div>
+        <div>
+          <h3>2. Content type and secret</h3>
+          <p>Choose application/json. Copy the secret below into GitHub and keep SSL verification enabled.</p>
+          <button className="quiet link" onClick={() => show(!visible)}>
+            {visible ? 'Hide secret' : 'Reveal webhook secret'}
+          </button>
+          {visible && <Secret id={ep._id} />}
+        </div>
+        <div>
+          <h3>3. Select events</h3>
+          <p>
+            Choose push, issues or pull requests. Save the active webhook and look for a signed ping in Live
+            mode. {ep.repository && 'Only ' + ep.repository + ' is accepted.'}
+          </p>
+        </div>
+        <a
+          className="quiet link"
+          href="https://docs.github.com/en/webhooks/using-webhooks/creating-webhooks"
+          target="_blank"
+          rel="noreferrer"
+        >
+          GitHub webhook guide ↗
+        </a>
+      </div>
+      <footer className="modal-foot row end">
+        <button onClick={close}>Close</button>
+        <button className="primary" onClick={openLog}>
+          View live events
+        </button>
+      </footer>
+    </Modal>
   )
 }

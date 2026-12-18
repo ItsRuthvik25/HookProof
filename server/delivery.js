@@ -172,11 +172,14 @@ export function delivery(store, receiver, targets, notify, retryMs, sendMail) {
     if (!e) return false
     await serialized('circuit:' + circuitId(e), () =>
       ordered(e, async () => {
-        if (!(await watch.before(e))) return
-        await events.updateOne({ _id: e._id }, { $unset: { heldUntil: '' } })
         if (await outdated(e)) {
           await events.updateOne({ _id: e._id }, { $set: { status: 'stale', due: null } })
         } else {
+          if (!(await watch.before(e))) {
+            notify()
+            return
+          }
+          await events.updateOne({ _id: e._id }, { $unset: { heldUntil: '' } })
           const attempt = await post(e)
           const { code, duration } = attempt
           const ok = code >= 200 && code < 300

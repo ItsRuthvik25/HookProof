@@ -48,7 +48,7 @@ export const simulation = z.strictObject({
 })
 export const rangeMs = { '1h': 3600000, '24h': 86400000, '7d': 604800000 }
 export const filters = z.object({
-  mode: modeSchema.optional(),
+  mode: modeSchema.default('live'),
   range: z.enum(['1h', '24h', '7d', 'all']).default('all'),
   page: z.coerce.number().int().min(1).max(1000000).default(1),
   size: z.coerce.number().int().min(1).max(100).default(12),

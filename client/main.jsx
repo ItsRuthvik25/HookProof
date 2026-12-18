@@ -1,3 +1,5 @@
+import { Health, Alerts } from './Operations'
+import { Bell, HeartPulse, Radio } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { io } from 'socket.io-client'
@@ -23,7 +25,7 @@ import {
 import { api, useData, Modal, Pending, Select, ranges } from './common'
 import { Overview } from './Overview'
 import { Events, Inspector } from './Events'
-import { Endpoints, EndpointForm, Guide } from './Endpoints'
+import { Endpoints, EndpointForm, Guide, GitHubSetup } from './Endpoints'
 import { Simulator } from './Simulator'
 import './style.css'
 
@@ -31,6 +33,8 @@ const pages = {
   overview: ['Overview', LayoutDashboard, 'Monitor webhook traffic and delivery health.'],
   events: ['Event log', ListTree, 'Search incoming events and inspect delivery attempts.'],
   failures: ['Failed events', TriangleAlert, 'Investigate failures and replay individual deliveries.'],
+  health: ['Endpoint health', HeartPulse, 'Check reliability, circuit status and response times.'],
+  alerts: ['Notifications', Bell, 'Follow delivery failures and recoveries.'],
   endpoints: ['Endpoints', Webhook, 'Manage webhook URLs, destinations and retry settings.'],
   guide: ['API guide', BookOpen, 'Connect a sender and verify how HookProof handles events.'],
 }
@@ -97,6 +101,13 @@ function App() {
 }
 
 function Dashboard({ logout }) {
+  const [mode, setMode] = useState(() => (localStorage.getItem('hp_mode') === 'demo' ? 'demo' : 'live'))
+  function switchMode(value) {
+    setMode(value)
+    localStorage.setItem('hp_mode', value)
+    update(defaults)
+    close()
+  }
   const [page, show] = useState(current)
   const [range, select] = useState('24h')
   const [filters, update] = useState(defaults)
@@ -155,7 +166,8 @@ function Dashboard({ logout }) {
   useEffect(() => {
     document.title = pages[page][0] + ' · HookProof'
   }, [page])
-  const summary = useData('/summary?range=' + range, revision)
+  const summary = useData('/summary?mode=' + mode + '&range=' + range, revision)
+  const alerts = useData('/alerts?mode=' + mode, revision)
   const config = useData('/endpoints', revision)
   const endpoints = config.data?.items || []
   function go(name, patch = {}) {
@@ -192,6 +204,11 @@ function Dashboard({ logout }) {
     menu(false)
     open({ kind: 'simulate' })
   }
+  const connectGithub = () => {
+    const existing = endpoints.find((ep) => ep.provider === 'github' && ep.enabled)
+    if (existing) open({ kind: 'setup', ep: existing })
+    else open({ kind: 'edit', github: true })
+  }
   function nav(key) {
     const [name, Icon] = pages[key]
     return (
@@ -208,6 +225,7 @@ function Dashboard({ logout }) {
       >
         <Icon size={18} />
         <span>{name}</span>
+        {key === 'alerts' && alerts.data?.unread > 0 && <small>{alerts.data.unread}</small>}
         {key === 'failures' && summary.data?.failed > 0 && (
           <small title="All unresolved failures">{summary.data.failed}</small>
         )}
@@ -215,7 +233,7 @@ function Dashboard({ logout }) {
     )
   }
   const isList = page === 'events' || page === 'failures'
-  const ctx = { revision, inspect, replay }
+  const ctx = { revision, inspect, replay, mode, refresh }
   return (
     <div className={'shell ' + (mobile ? 'menu-open ' : '') + (collapsed ? 'collapsed' : '')}>
       {mobile && <div className="scrim" onClick={() => menu(false)} />}
@@ -223,7 +241,7 @@ function Dashboard({ logout }) {
         <BrandTitle />
         <nav>
           <h4>Monitor</h4>
-          {['overview', 'events', 'failures', 'endpoints'].map(nav)}
+          {['overview', 'events', 'failures', 'health', 'alerts', 'endpoints'].map(nav)}
           <h4>Developer</h4>
           <button className="nav-item" onClick={test} title="Event simulator">
             <FlaskConical size={18} />
@@ -263,6 +281,16 @@ function Dashboard({ logout }) {
           <ChevronRight className="crumb" size={14} />
           <strong>{pages[page][0]}</strong>
           <div className="row right">
+            <div className="switch" aria-label="Traffic mode">
+              <button aria-pressed={mode === 'live'} onClick={() => switchMode('live')}>
+                <Radio size={14} />
+                Live
+              </button>
+              <button aria-pressed={mode === 'demo'} onClick={() => switchMode('demo')}>
+                <FlaskConical size={14} />
+                Demo
+              </button>
+            </div>
             <span className={'live row ' + (live ? '' : 'offline')} title="Real-time event updates">
               <i />
               {live ? 'Live updates' : 'Reconnecting'}
@@ -282,13 +310,19 @@ function Dashboard({ logout }) {
           </div>
         </header>
         <main>
+          {mode === 'demo' && page !== 'endpoints' && page !== 'guide' && (
+            <div className="demo-note row">
+              <FlaskConical size={16} />
+              Demo mode · Sample and simulated events only
+            </div>
+          )}
           <div className="heading row spread">
             <div>
               <h1>{pages[page][0]}</h1>
               <p>{pages[page][2]}</p>
             </div>
             <div className="actions row">
-              {page === 'overview' && (
+              {['overview', 'health'].includes(page) && (
                 <Select
                   label="Date range"
                   value={range}
@@ -324,13 +358,16 @@ function Dashboard({ logout }) {
             <Overview
               {...ctx}
               summary={summary}
+              connect={connectGithub}
+              demo={() => switchMode('demo')}
+              guide={() => go('guide')}
               range={range}
               browse={(status) => go('events', { range, status })}
             />
           )}
           {isList && (
             <Events
-              key={page}
+              key={page + mode}
               {...ctx}
               filters={filters}
               update={update}
@@ -338,10 +375,21 @@ function Dashboard({ logout }) {
               failed={page === 'failures'}
             />
           )}
+          {page === 'health' && (
+            <Health
+              {...ctx}
+              range={range}
+              endpoints={endpoints}
+              browse={(endpointId) => go('events', { endpointId, range })}
+              edit={(ep) => open({ kind: 'edit', ep })}
+            />
+          )}
+          {page === 'alerts' && <Alerts {...ctx} alerts={alerts} />}
           {page === 'endpoints' && config.data && (
             <Endpoints
               endpoints={endpoints}
               edit={(ep) => open({ kind: 'edit', ep })}
+              setup={(ep) => open({ kind: 'setup', ep })}
               remove={(ep) => open({ kind: 'delete', ep })}
               browse={(endpointId) => go('events', { endpointId })}
             />
@@ -353,7 +401,9 @@ function Dashboard({ logout }) {
         <Simulator
           endpoints={endpoints}
           close={close}
+          initial={modal.initial}
           saved={(id, text) => {
+            switchMode('demo')
             saved(text)
             inspect(id)
           }}
@@ -366,12 +416,28 @@ function Dashboard({ logout }) {
           {...ctx}
           id={modal.id}
           close={close}
+          retest={(initial) => open({ kind: 'simulate', initial })}
           receipts={(q) => go('events', { q })}
+        />
+      )}
+      {modal?.kind === 'setup' && (
+        <GitHubSetup
+          ep={modal.ep}
+          close={close}
+          openLog={() => {
+            switchMode('live')
+            go('events', { endpointId: modal.ep._id })
+          }}
         />
       )}
       {modal?.kind === 'edit' && (
         <EndpointForm
           initial={modal.ep}
+          github={modal.github}
+          setup={(ep) => {
+            refresh()
+            open({ kind: 'setup', ep })
+          }}
           close={close}
           targets={config.data?.targets || ['Sandbox']}
           saved={saved}
