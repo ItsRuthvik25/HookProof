@@ -10,7 +10,7 @@ export async function database(uri, temporary = false) {
     if (!temporary) await mkdir(dbPath, { recursive: true })
     instance = await MongoMemoryServer.create({
       binary: { version: process.env.MONGOMS_VERSION || '7.0.24' },
-      instance: { storageEngine: 'wiredTiger', ...(temporary ? {} : { dbPath }) }
+      instance: { args: process.platform === 'win32' ? [] : ['--nounixsocket'], storageEngine: 'wiredTiger', ...(temporary ? {} : { dbPath }) }
     })
     uri = instance.getUri('hookproof')
   }
