@@ -75,7 +75,12 @@ export function Playground({ revision, refresh, endpoints, inspect, go, activate
   })
   const endpointId = form.endpointId || active[0]?._id
   function load(request) {
-    set({ ...request, headers: json(request.headers || {}), payload: json(request.payload) })
+    set({
+      ...request,
+      endpointId: active.some((e) => e._id === request.endpointId) ? request.endpointId : active[0]?._id,
+      headers: json(request.headers || {}),
+      payload: json(request.payload),
+    })
     preview('')
     warn('')
     show(null)
@@ -97,12 +102,13 @@ export function Playground({ revision, refresh, endpoints, inspect, go, activate
         await api('/templates', 'POST', { name, request })
         setName('')
       } else if (action === 'curl') {
+        const safe = await api('/playground/preview', 'POST', request)
         const quote = (v) => "'" + v.replaceAll("'", "'\\''") + "'"
         preview(
           'curl -i -X POST ' +
             quote(location.origin + '/api/playground') +
             ' -H "Content-Type: application/json" --data-raw ' +
-            quote(JSON.stringify(request))
+            quote(JSON.stringify(safe))
         )
       } else {
         const res = await api('/playground', 'POST', request)
@@ -136,6 +142,24 @@ export function Playground({ revision, refresh, endpoints, inspect, go, activate
             Send a real POST to the local sandbox. Reuse an ID to test duplicate protection. Use synthetic
             data.
           </p>
+          <div className="row wrap">
+            <button
+              className="quiet link"
+              onClick={() =>
+                load({
+                  endpointId: active.find((e) => e._id === endpointId)?._id || active[0]._id,
+                  type: 'order.rejected',
+                  eventId: newId(),
+                  payload: { orderId: 3104, amount: -100, currency: 'INR', email: 'buyer@example.org' },
+                  headers: { 'X-Test-Source': 'demo' },
+                  code: 422,
+                  delay: 200,
+                })
+              }
+            >
+              Load failure example <ArrowRight size={14} />
+            </button>
+          </div>
           <label>
             Endpoint
             <select {...field('endpointId')} value={endpointId}>
@@ -206,7 +230,7 @@ export function Playground({ revision, refresh, endpoints, inspect, go, activate
           </div>
           {curl && (
             <>
-              <p>Bash · Includes your draft. Requires an operator session on a protected server.</p>
+              <p>Bash · Known sensitive fields masked. Requires an operator session on a protected server.</p>
               <Snippet text={curl} />
             </>
           )}
@@ -231,7 +255,15 @@ export function Playground({ revision, refresh, endpoints, inspect, go, activate
             <h2>Response</h2>
           </header>
           {result ? (
-            <Result id={result} revision={revision} inspect={inspect} flow={() => go('flow')} />
+            <Result
+              id={result}
+              revision={revision}
+              inspect={inspect}
+              flow={() => {
+                activate()
+                go('flow', { pin: result })
+              }}
+            />
           ) : (
             <p className="padded">Send a request to inspect the receipt and downstream response here.</p>
           )}

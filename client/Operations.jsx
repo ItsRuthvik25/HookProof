@@ -426,8 +426,8 @@ export function Selection({ items, selected, setSelected, failed, mode, refresh 
         <Modal title="Replay selected failures?" close={() => show(null)}>
           <div className="modal-body">
             Queue {selected.length} failed events in {mode} mode?{' '}
-            {mode === 'live' ? 'This may repeat external actions. ' : ''}Events that are no longer failed will
-            be skipped.
+            {mode === 'live' ? 'This may repeat external actions. ' : ''}HookProof skips quarantined, archived
+            or already recovered events.
           </div>
           <footer className="modal-foot row end">
             <button onClick={() => show(null)}>Cancel</button>

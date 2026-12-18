@@ -93,16 +93,27 @@ function Path({ event, run }) {
               <span>{state === 'bad' ? <X /> : state === 'good' ? <Check /> : <Clock />}</span>
             </div>
             <b>{label}</b>
-            <small>{s ? stepText[s.kind] : 'Skipped'}</small>
+            <small>
+              {s
+                ? stepText[s.kind]
+                : blocked
+                  ? 'Skipped'
+                  : event.status === 'queued' && i === 4
+                    ? 'Pending'
+                    : 'No trace'}
+            </small>
           </div>
         )
       })}
     </div>
   )
 }
-export function Flow({ mode, revision, inspect, play }) {
-  const { data, error } = useData('/flow?mode=' + mode, revision)
-  const [selected, choose] = useState(null)
+export function Flow({ mode, revision, inspect, play, initial }) {
+  const [selected, choose] = useState(initial || null)
+  const { data, error } = useData(
+    '/flow?mode=' + mode + (selected ? '&pin=' + encodeURIComponent(selected) : ''),
+    revision
+  )
   const [run, animate] = useState(0)
   if (!data) return <Pending error={error} />
   const event = data.items.find((e) => e._id === selected) || data.items[0]

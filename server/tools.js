@@ -77,36 +77,44 @@ export function toolsApi(api, store, engine, emit) {
     res.json({ items, total })
   })
   api.get('/flow', async (req, res) => {
-    const rows = await events
-      .find(
-        { ...filter(req), updated: { $exists: true } },
-        {
-          projection: {
-            source: 1,
-            type: 1,
-            slug: 1,
-            target: 1,
-            eventId: 1,
-            received: 1,
-            updated: 1,
-            status: 1,
-            code: 1,
-            duration: 1,
-            trace: 1,
-            mode: 1,
-            scenario: 1,
-          },
-        }
-      )
-      .sort({ updated: -1, _id: -1 })
-      .limit(16)
-      .toArray()
+    const match = { ...filter(req), 'trace.0': { $exists: true }, updated: { $exists: true } }
+    const pin = z.string().uuid().optional().parse(req.query.pin)
+    const projection = {
+      source: 1,
+      type: 1,
+      slug: 1,
+      target: 1,
+      eventId: 1,
+      received: 1,
+      updated: 1,
+      status: 1,
+      code: 1,
+      duration: 1,
+      trace: 1,
+      mode: 1,
+      scenario: 1,
+    }
+    const rows = await events.find(match, { projection }).sort({ updated: -1, _id: -1 }).limit(16).toArray()
+    if (pin && !rows.some((r) => r._id === pin)) {
+      const extra = await events.findOne({ ...match, _id: pin }, { projection })
+      if (extra) rows.unshift(extra)
+    }
     res.json({ items: rows })
   })
   api.get('/incidents', async (req, res) => {
     const match = filter(req)
-    const [items, closed] = await Promise.all([
-      incidents.find(match).sort({ active: -1, updated: -1 }).limit(100).toArray(),
+    const view = z.enum(['open', 'resolved', 'all']).default('all').parse(req.query.view)
+    const page = limit.parse(req.query.page)
+    const query = view === 'all' ? match : { ...match, active: view === 'open' }
+    const [items, total, open, closed] = await Promise.all([
+      incidents
+        .find(query)
+        .sort({ active: -1, updated: -1, _id: -1 })
+        .skip(20 * (page - 1))
+        .limit(20)
+        .toArray(),
+      incidents.countDocuments(query),
+      incidents.countDocuments({ ...match, active: true }),
       incidents
         .aggregate([
           { $match: { ...match, active: false } },
@@ -114,7 +122,7 @@ export function toolsApi(api, store, engine, emit) {
         ])
         .toArray(),
     ])
-    res.json({ items, mttr: closed[0]?.avg ?? null })
+    res.json({ items, total, open, mttr: closed[0]?.avg ?? null })
   })
   api.patch('/incidents/:id', async (req, res) => {
     const { state, message } = z
@@ -227,10 +235,14 @@ export function toolsApi(api, store, engine, emit) {
       .toArray()
     res.json({ items: history.map(safeEvent) })
   })
+  function draft(req) {
+    const value = input.parse(req.body)
+    if (Buffer.byteLength(JSON.stringify(value)) > 65536) throw problem(413, 'Keep requests under 64 KiB.')
+    return { ...value, payload: mask(value.payload), headers: mask(value.headers) }
+  }
+  api.post('/playground/preview', (req, res) => res.json(draft(req)))
   api.post('/playground', async (req, res) => {
-    const reqData = input.parse(req.body)
-    if (Buffer.byteLength(JSON.stringify(reqData)) > 65536) throw problem(413, 'Keep requests under 64 KiB.')
-    const { endpointId, eventId, type, payload, headers, code, delay } = reqData
+    const { endpointId, eventId, type, payload, headers, code, delay } = draft(req)
     const ep = await endpoints.findOne({ _id: endpointId, enabled: true, archived: { $ne: true } })
     if (!ep) throw problem(400, 'Choose an active endpoint.')
     const e = await engine.ingest(
@@ -238,8 +250,8 @@ export function toolsApi(api, store, engine, emit) {
       {
         eventId,
         type,
-        body: JSON.stringify(mask(payload)),
-        testHeaders: mask(headers),
+        body: JSON.stringify(payload),
+        testHeaders: headers,
         testCode: code,
         testDelay: delay,
       },

@@ -70,6 +70,8 @@ export async function createApp(
       }
       if (!matches(req.ep?.secret, req.get('x-hookproof-secret')))
         throw problem(401, 'Invalid endpoint or secret.')
+      if (req.get('x-hookproof-require-sandbox') === '1' && req.ep.target !== 'Sandbox')
+        throw problem(409, 'Local probe requires a Sandbox destination.')
       if (!req.is('application/json')) throw problem(415, 'Use application/json.')
       next()
     },

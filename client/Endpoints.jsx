@@ -290,10 +290,21 @@ export function Endpoints({ endpoints, ...actions }) {
 }
 
 export function Guide({ endpoints, open }) {
-  const sample = endpoints.find((e) => e.enabled && e.provider !== 'github')
+  const sample = endpoints.find((e) => e.enabled && e.provider !== 'github' && e.target === 'Sandbox')
   const url = location.origin + '/hooks/' + (sample?.slug || 'example')
   return (
     <section className="panel guide stack">
+      {['127.0.0.1', 'localhost'].includes(location.hostname) && (
+        <>
+          <h2>Test Live mode on this computer</h2>
+          <p>
+            Keep HookProof running and use a second terminal in the project folder. This creates a dedicated
+            Sandbox endpoint on first use, then sends a synthetic local.probe over HTTP. Open Live → Event log
+            to see the receipt.
+          </p>
+          <Snippet text="npm run live:local" />
+        </>
+      )}
       <h2>Receive signed GitHub events</h2>
       <p>
         Choose GitHub as the incoming format of an endpoint. Open Setup on its card for a repository
@@ -309,8 +320,10 @@ export function Guide({ endpoints, open }) {
       </button>
       <h2>2. Send a JSON event</h2>
       <p>
-        Replace YOUR_SECRET with the endpoint secret. Run this in Bash or Git Bash. Each new event needs its
-        own ID.
+        {sample
+          ? 'Replace YOUR_SECRET with the endpoint secret.'
+          : 'Create a generic Sandbox endpoint and replace the example path and secret.'}{' '}
+        Run this in Bash or Git Bash. Each new event needs its own ID.
       </p>
       <Snippet
         text={[

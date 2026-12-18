@@ -415,10 +415,12 @@ function Dashboard({ logout, theme: [preference, choose] }) {
                   New endpoint
                 </button>
               ) : (
-                <button className="primary" onClick={test}>
-                  <Plus size={18} />
-                  Send test event
-                </button>
+                !['playground', 'audit'].includes(page) && (
+                  <button className="primary" onClick={test}>
+                    <Plus size={18} />
+                    Send test event
+                  </button>
+                )
               )}
             </div>
           </div>
@@ -436,7 +438,9 @@ function Dashboard({ logout, theme: [preference, choose] }) {
               browse={(status) => go('events', { range, status })}
             />
           )}
-          {page === 'flow' && <Flow key={mode} {...ctx} play={() => go('playground')} />}
+          {page === 'flow' && (
+            <Flow key={mode} initial={filters.pin} {...ctx} play={() => go('playground')} />
+          )}
           {page === 'anomalies' && <Anomalies key={mode} signals={signals} go={go} />}
           {page === 'incidents' && <Incidents key={mode} {...ctx} go={go} />}
           {page === 'dead' && <DeadLetters key={mode} {...ctx} />}

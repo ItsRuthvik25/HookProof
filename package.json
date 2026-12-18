@@ -13,6 +13,7 @@
     "start": "node --env-file-if-exists=.env server/main.js",
     "test": "node --test --test-concurrency=1 tests/api.test.js tests/upgrade.test.js tests/final.test.js",
     "check": "npm test && npm run build",
+    "live:local": "node --env-file-if-exists=.env scripts/live.js",
     "demo": "node --env-file-if-exists=.env scripts/demo.js",
     "test:ui": "node --test tests/browser.e2e.js",
     "format": "prettier --write client server tests scripts vite.config.js package.json"

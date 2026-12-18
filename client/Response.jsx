@@ -1,15 +1,8 @@
 import { useState } from 'react'
-import {
-  ArrowRight,
-  ChevronLeft,
-  ChevronRight,
-  Clock,
-  ShieldCheck,
-  TriangleAlert,
-  Activity,
-} from 'lucide-react'
+import { ArrowRight, ChevronLeft, ChevronRight, Clock, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { api, Modal, Pending, Blank, useData, time, relative, format, Select } from './common'
 
+const countText = (n, singular) => n + ' ' + singular + (n === 1 ? '' : 's')
 const duration = (ms) =>
   ms == null
     ? '—'
@@ -200,7 +193,8 @@ function IncidentDialog({ item, close, inspect, refresh }) {
     <Modal title={'Incident · /' + item.slug} close={close} wide>
       <div className="modal-body stack">
         <div className="notice">
-          {item.failures} failed runs · {item.reason} · {item.code ? 'HTTP ' + item.code : 'No HTTP response'}
+          {countText(item.failures, 'failed run')} · {item.reason} ·{' '}
+          {item.code ? 'HTTP ' + item.code : 'No HTTP response'}
           <p>
             Opened {time(item.opened)} · {item.target}
           </p>
@@ -266,24 +260,28 @@ function IncidentDialog({ item, close, inspect, refresh }) {
   )
 }
 export function Incidents({ mode, revision, refresh, inspect, go }) {
-  const { data, error } = useData('/incidents?mode=' + mode, revision)
   const [id, select] = useState('')
   const [filter, set] = useState('open')
+  const [page, turn] = useState(1)
+  const { data, error } = useData('/incidents?mode=' + mode + '&view=' + filter + '&page=' + page, revision)
   if (!data) return <Pending error={error} />
-  const rows = data.items.filter((i) => filter === 'all' || (filter === 'open') === i.active)
+  const rows = data.items
   const selected = data.items.find((i) => i._id === id)
   return (
     <>
       <section className="panel summary-strip row spread">
         <div>
-          <h2>{data.items.filter((i) => i.active).length} open incidents</h2>
+          <h2>{countText(data.open, 'open incident')}</h2>
           <p>Mean time to resolve · {duration(data.mttr)}</p>
         </div>
         <Select
           label="Filter incidents"
           value={filter}
           options={{ open: 'Open', resolved: 'Resolved', all: 'All incidents' }}
-          onChange={set}
+          onChange={(value) => {
+            set(value)
+            turn(1)
+          }}
         />
       </section>
       <section className="panel queues">
@@ -305,7 +303,7 @@ export function Incidents({ mode, revision, refresh, inspect, go }) {
                   {i.reason} · /{i.slug}
                 </b>
                 <p>
-                  {i.failures} failed runs · {i.receipts.length} events ·{' '}
+                  {countText(i.failures, 'failed run')} · {countText(i.receipts.length, 'event')} ·{' '}
                   {duration(+new Date(i.closed || Date.now()) - new Date(i.opened))}
                 </p>
               </div>
@@ -324,6 +322,7 @@ export function Incidents({ mode, revision, refresh, inspect, go }) {
             </article>
           ))
         )}
+        {(data.total > 20 || page > 1) && <Pager page={page} set={turn} total={data.total} size={20} />}
       </section>
       {selected && (
         <IncidentDialog item={selected} close={() => select('')} inspect={inspect} refresh={refresh} />
@@ -360,7 +359,7 @@ function Review({ item, close, refresh }) {
     <Modal title="Review dead letter" close={close}>
       <div className="modal-body stack">
         <p>
-          {item.type} · {item.dead.reason} · {item.runAttempt} attempts
+          {item.type} · {item.dead.reason} · {countText(item.runAttempt, 'attempt')}
         </p>
         <label>
           Queue action
@@ -455,11 +454,13 @@ export function DeadLetters({ mode, revision, refresh, inspect, replay }) {
               </button>
               <p>
                 {e.dead.reason} ·{' '}
-                {e.dead.exhausted
-                  ? 'Retries exhausted'
-                  : e.dead.state === 'Recovered'
-                    ? 'Recovered'
-                    : 'Delivery stopped'}{' '}
+                {state === 'Recovered'
+                  ? 'Recovered'
+                  : state === 'Scheduled'
+                    ? 'Replay due'
+                    : e.dead.exhausted
+                      ? 'Retries exhausted'
+                      : 'Delivery stopped'}{' '}
                 · {state === 'Scheduled' ? time(e.due) : relative(e.dead.at)}
               </p>
               {e.dead.note && <p>{e.dead.note}</p>}
