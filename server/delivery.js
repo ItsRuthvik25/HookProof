@@ -133,7 +133,16 @@ export function delivery(store, receiver, targets, notify, retryMs, sendMail) {
     try {
       await events.insertOne(e)
     } catch (err) {
-      if (err.code !== 11000) throw err
+      // Only the original_per_mode index represents a repeated sender event.
+      const key = err.keyPattern
+      if (
+        err.code !== 11000 ||
+        key?.mode !== 1 ||
+        key.endpointId !== 1 ||
+        key.eventId !== 1 ||
+        Object.keys(key).length !== 3
+      )
+        throw err
       const original = await events.findOne({
         mode: e.mode,
         endpointId: ep._id,

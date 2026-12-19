@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { io } from 'socket.io-client'
 import { database } from '../server/database.js'
+import { parseTargets } from '../server/validation.js'
 import { createApp } from '../server/app.js'
 
 let store, app, base, ep, secret
@@ -92,7 +93,9 @@ test('An event ID may be reused across endpoints, while paths stay unique', asyn
   const config = { name: 'Warehouse', slug: 'warehouse' }
   const second = await request('/api/endpoints', 'POST', config)
   assert.equal(second.status, 201)
-  assert.equal((await request('/api/endpoints', 'POST', config)).status, 409)
+  const collision = await request('/api/endpoints', 'POST', config)
+  assert.equal(collision.status, 409)
+  assert.equal(collision.result.error, 'This endpoint path already exists.')
   const key = (await request('/api/endpoints/' + second.result._id + '/secret')).result.secret
   const r = await request('/hooks/warehouse', 'POST', { id: 'concurrent' }, { 'X-HookProof-Secret': key })
   assert.equal(r.status, 202)
@@ -258,5 +261,63 @@ test('Trusted destination receives original JSON and stable replay key but no se
     base = original
     await local.close()
     receiver.close()
+  }
+})
+
+test('Forwarding configuration reports invalid data without printing private URL values', () => {
+  assert.equal(parseTargets().size, 0)
+  assert.equal(
+    parseTargets('{"Partner":"https://example.org/events"}').get('Partner'),
+    'https://example.org/events'
+  )
+  for (const raw of [
+    '{"private-value":',
+    'null',
+    '[]',
+    'true',
+    '{"Sandbox":"https://example.org"}',
+    '{"Partner":"http://example.org/private-value"}',
+    '{"Partner":"private-value"}',
+  ]) {
+    assert.throws(
+      () => parseTargets(raw),
+      (e) => e.message.includes('FORWARD_TARGETS') && !e.message.includes('private-value')
+    )
+  }
+})
+
+test('A non-JSON webhook returns 415 and creates no receipt', async () => {
+  const id = randomUUID()
+  assert.equal((await send(id, { 'Content-Type': 'text/plain' })).status, 415)
+  assert.equal(await store.events.countDocuments({ eventId: id }), 0)
+})
+
+test('A conflict outside the sender ID index does not claim an endpoint path conflict', async () => {
+  const type = 'unique.review'
+  const index = await store.events.createIndex(
+    { type: 1 },
+    { unique: true, partialFilterExpression: { type } }
+  )
+  try {
+    const headers = { 'X-Event-Type': type }
+    assert.equal((await send(randomUUID(), headers)).status, 202)
+    const conflict = await send(randomUUID(), headers)
+    assert.equal(conflict.status, 409)
+    assert.equal(conflict.result.error, 'A record with this unique key already exists.')
+    assert.equal(await store.events.countDocuments({ type }), 1)
+  } finally {
+    await store.events.dropIndex(index)
+  }
+})
+
+test('When sequence 2 precedes sequence 1 only the higher update reaches the receiver', async () => {
+  const stream = randomUUID()
+  for (const sequence of [2, 1]) {
+    const r = await send(randomUUID(), { 'X-Stream-Id': stream, 'X-Sequence': String(sequence) })
+    assert.equal(r.status, 202)
+    await app.engine.processOne(r.result.id)
+    const e = await event(r.result.id)
+    assert.equal(e.status, sequence === 2 ? 'delivered' : 'stale')
+    assert.equal(e.attempts.length, sequence === 2 ? 1 : 0)
   }
 })

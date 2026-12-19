@@ -1,3 +1,4 @@
+import { parseTargets } from './validation.js'
 import { emailSender } from './monitor.js'
 import { execFile } from 'node:child_process'
 import { database } from './database.js'
@@ -20,11 +21,7 @@ if (dev && !local) throw new Error('Use npm run build and npm start for external
 if ((!local || ADMIN_PASSWORD) && (!ADMIN_PASSWORD || ADMIN_PASSWORD.length < 12))
   throw new Error('Set ADMIN_PASSWORD to at least 12 characters.')
 if (!local && !MONGODB_URI) throw new Error('Configure MONGODB_URI before hosting.')
-const targets = new Map(Object.entries(JSON.parse(FORWARD_TARGETS || '{}')))
-for (const [name, url] of targets) {
-  if (!name || name === 'Sandbox' || typeof url !== 'string' || new URL(url).protocol !== 'https:')
-    throw new Error('Supply named HTTPS URLs in FORWARD_TARGETS. Sandbox is reserved.')
-}
+const targets = parseTargets(FORWARD_TARGETS)
 console.log(
   MONGODB_URI ? 'Connecting to MongoDB…' : 'Starting local MongoDB (first run downloads a MongoDB binary)…'
 )

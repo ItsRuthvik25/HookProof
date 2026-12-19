@@ -4,6 +4,30 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 export function problem(status, message) {
   return Object.assign(new Error(message), { status })
 }
+// Never echo the raw setting or a destination URL in startup diagnostics.
+export function parseTargets(value) {
+  let config
+  try {
+    config = JSON.parse(value || '{}')
+  } catch {
+    throw new Error('FORWARD_TARGETS must be a valid JSON object mapping names to HTTPS URLs.')
+  }
+  if (!config || typeof config !== 'object' || Array.isArray(config))
+    throw new Error('FORWARD_TARGETS must be a JSON object mapping names to HTTPS URLs.')
+  const targets = new Map(Object.entries(config))
+  for (const [name, url] of targets) {
+    if (
+      !name.trim() ||
+      name.length > 64 ||
+      name === 'Sandbox' ||
+      typeof url !== 'string' ||
+      !URL.canParse(url) ||
+      new URL(url).protocol !== 'https:'
+    )
+      throw new Error('Supply named HTTPS URLs in FORWARD_TARGETS. Sandbox is reserved.')
+  }
+  return targets
+}
 export const token = () => randomBytes(24).toString('hex')
 export function matches(a, b) {
   if (!a || !b || typeof a !== 'string' || typeof b !== 'string') return false

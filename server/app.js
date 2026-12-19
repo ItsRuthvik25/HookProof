@@ -210,7 +210,16 @@ export async function createApp(
       const issue = err.issues[0]
       return res.status(400).json({ error: (issue.path.join('.') || 'Input') + ': ' + issue.message })
     }
-    if (err.code === 11000) return res.status(409).json({ error: 'This endpoint path already exists.' })
+    if (err.code === 11000) {
+      const slugConflict = err.keyPattern?.slug === 1 && Object.keys(err.keyPattern).length === 1
+      return res
+        .status(409)
+        .json({
+          error: slugConflict
+            ? 'This endpoint path already exists.'
+            : 'A record with this unique key already exists.',
+        })
+    }
     const status = err.status || 500
     if (status >= 500) console.error('Server error', err.message)
     res.status(status).json({
