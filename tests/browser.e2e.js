@@ -229,7 +229,20 @@ test(
       await page.getByLabel('Template name').fill('Broken order')
       await click('Save template')
       await text('Broken order')
-      await click('Send request')
+      // Hold the POST until the in-progress state is visible, independent of network speed.
+      const gate = Promise.withResolvers()
+      await page.route('**/api/playground', async (route) => {
+        if (route.request().method() === 'POST') await gate.promise
+        await route.continue()
+      })
+      try {
+        await click('Send request')
+        const sending = page.getByRole('button', { name: 'Sending…', exact: true })
+        await sending.waitFor()
+        assert.equal(await sending.isDisabled(), true)
+      } finally {
+        gate.resolve()
+      }
       await page.locator('.result .failed').waitFor()
       await click('View flow')
       await text('Pinned')
@@ -268,6 +281,16 @@ test(
       await text('Resolved')
       await goto('audit')
       await text('Incident · Resolved')
+      await goto('playground')
+      const sameId = await page.getByLabel('Playground ID').inputValue()
+      await click('Send request')
+      await page.locator('.result .delivered').waitFor()
+      await click('Send request')
+      await page.locator('.result .duplicate').waitFor()
+      const receipts = await store.events.find({ eventId: sameId }).toArray()
+      assert.equal(receipts.length, 2)
+      assert.equal(receipts.filter((e) => e.original).length, 1)
+      assert.equal(receipts.flatMap((e) => e.attempts).length, 1)
       await page.getByLabel('Theme', { exact: true }).selectOption('dark')
       await page.reload()
       await page.locator('html[data-theme=dark]').waitFor()

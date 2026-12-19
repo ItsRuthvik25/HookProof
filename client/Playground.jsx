@@ -59,7 +59,7 @@ export function Playground({ revision, refresh, endpoints, inspect, go, activate
     code: 200,
     delay: 300,
   }))
-  const [busy, pending] = useState(false),
+  const [actionInProgress, pending] = useState(null),
     [err, warn] = useState(''),
     [result, show] = useState(null),
     [curl, preview] = useState('')
@@ -87,7 +87,7 @@ export function Playground({ revision, refresh, endpoints, inspect, go, activate
   }
   async function run(action) {
     warn('')
-    pending(true)
+    pending(action)
     try {
       const request = {
         ...form,
@@ -119,7 +119,7 @@ export function Playground({ revision, refresh, endpoints, inspect, go, activate
     } catch (e) {
       warn(e.message)
     } finally {
-      pending(false)
+      pending(null)
     }
   }
   if (!active.length)
@@ -220,12 +220,12 @@ export function Playground({ revision, refresh, endpoints, inspect, go, activate
             </p>
           )}
           <div className="row spread wrap">
-            <button disabled={busy} onClick={() => run('curl')}>
-              Generate cURL
+            <button disabled={actionInProgress !== null} onClick={() => run('curl')}>
+              {actionInProgress === 'curl' ? 'Generating…' : 'Generate cURL'}
             </button>
-            <button className="primary" disabled={busy} onClick={() => run('send')}>
+            <button className="primary" disabled={actionInProgress !== null} onClick={() => run('send')}>
               <Send size={16} />
-              Send request
+              {actionInProgress === 'send' ? 'Sending…' : 'Send request'}
             </button>
           </div>
           {curl && (
@@ -242,9 +242,9 @@ export function Playground({ revision, refresh, endpoints, inspect, go, activate
               maxLength={50}
               onChange={(e) => setName(e.target.value)}
             />
-            <button disabled={busy} onClick={() => run('template')}>
+            <button disabled={actionInProgress !== null} onClick={() => run('template')}>
               <Save size={16} />
-              Save template
+              {actionInProgress === 'template' ? 'Saving…' : 'Save template'}
             </button>
           </div>
         </div>
