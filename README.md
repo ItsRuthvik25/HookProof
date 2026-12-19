@@ -85,7 +85,7 @@ The first command runs the server suites and builds the React app. Playwright us
 
 | Local verification | Coverage |
 | --- | --- |
-| [12 API tests](tests/api.test.js) | Authentication, concurrent requests, ordering, retries, replay and Socket.IO |
+| [16 API tests](tests/api.test.js) | Authentication, concurrent requests, ordering, retries, replay and Socket.IO |
 | [9 integration tests](tests/upgrade.test.js) | Signed GitHub fixtures, circuit recovery, mode isolation and data migration |
 | [8 recovery and privacy tests](tests/final.test.js) | Masking, quarantine, scheduled replay, incident lifecycle and statistical thresholds |
 | [3 browser workflows](tests/browser.e2e.js) | Desktop and mobile navigation, comparison, recovery, audit and theme persistence |
@@ -94,7 +94,17 @@ The first command runs the server suites and builds the React app. Playwright us
 
 ## Code0 and development tools
 
-OpenAI Codex assisted with implementation, automated tests and documentation. The [Code0 review guide](docs/CODE0_REVIEW.md) covers three tasks and how to check each result. Verified Code0 session outcomes have not yet been added.
+I used Code0 in VS Code to review five parts of HookProof. Its most useful finding was that a MongoDB error could point a developer to the wrong endpoint. Its suggestion to add editable test IDs also showed why checking the existing interface matters. Playground already supported that workflow.
+
+| Review activity | Decision and evidence |
+| --- | --- |
+| Architecture | Documented why local sessions and delivery locks require a single server. |
+| Express APIs | Added clear forwarding configuration errors. Confirmed that non-JSON requests already return 415. |
+| MongoDB | Distinguished repeated sender IDs, duplicate endpoint paths and unrelated unique-key conflicts. |
+| React | Added progress labels and tested the existing ID reuse behavior in Chromium. |
+| Edge cases | Added a regression test proving that sequence 1 is stale when it follows sequence 2. |
+
+[Read the five prompts, findings, checks and outcomes](docs/CODE0_REVIEW.md). OpenAI Codex assisted with implementation, source review, test execution and documentation.
 
 ## Operating limits
 

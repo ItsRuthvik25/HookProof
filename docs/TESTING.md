@@ -4,12 +4,12 @@
 
 ## Verified run
 
-The application at [35316e1](https://github.com/ItsRuthvik25/HookProof/commit/35316e1fe6042c939f3cad04cc48662e8eb243e6) passed the following local checks on Linux x64 with Node.js 24.24.0, MongoDB 7.0.24, Playwright 1.57.0 and Chromium 143. The documentation changes leave the application and test logic unchanged.
+The following checks passed locally on Linux x64 with Node.js 24.24.0, MongoDB 7.0.24, Playwright 1.57.0 and Chromium 143. The suite contains 33 server tests and 3 browser workflows. The [Code0 review](CODE0_REVIEW.md) explains the regression cases added after review.
 
 | Check | Result | What the check established |
 | --- | --- | --- |
 | Clean install and React build | Passed | The lockfile installs from a fresh checkout. Vite builds the production frontend. |
-| [API](../tests/api.test.js) | 12/12 | Secret handling, invalid inputs, ordering, duplicate races and receiver behavior |
+| [API](../tests/api.test.js) | 16/16 | Configuration errors, content types, key conflicts, sequence order and concurrent delivery |
 | [Integration](../tests/upgrade.test.js) | 9/9 | Signature validation, circuit behavior, migrations, mode boundaries and comparison |
 | [Recovery](../tests/final.test.js) | 8/8 | Playground isolation, timing, masking, escalation and quarantine |
 | [Browser workflows](../tests/browser.e2e.js) | 3/3 | Desktop and mobile layouts, replay, incident closure and persistent theme choice |
@@ -35,6 +35,10 @@ On a Linux machine missing browser libraries, see the [CI setup](../.github/work
 | A bulk action could bypass a disabled replay button. | The worker checks queue state in the atomic replay update. | Quarantine and archive tests cover manual, scheduled and batch attempts. |
 | Masking the stored payload could change what a receiver processes. | Inspector and comparison endpoints mask copies of live records. | A local receiver verifies the same original JSON on both deliveries. |
 | A later event could replace a request under investigation. | View flow pins the selected receipt. | The third browser workflow verifies the pinned state and follows the receipt through replay. |
+
+## Review follow-up
+
+Four new API tests check invalid forwarding configuration, non-JSON ingress, unrelated MongoDB unique-index conflicts and sequence 2 arriving before sequence 1. The third Playwright workflow also holds a POST open to check the progress label, then checks that a repeated ID results in two receipts and just one attempt.
 
 ## Automated tests
 
