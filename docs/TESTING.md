@@ -1,8 +1,44 @@
 # Test and demonstration notes
 
+[Project overview](../README.md) · [Visual demo](DEMO.md) · [Data model](ARCHITECTURE.md)
+
+## Verified run
+
+The application at [35316e1](https://github.com/ItsRuthvik25/HookProof/commit/35316e1fe6042c939f3cad04cc48662e8eb243e6) passed the following local checks on Linux x64 with Node.js 24.24.0, MongoDB 7.0.24, Playwright 1.57.0 and Chromium 143. The documentation changes leave the application and test logic unchanged.
+
+| Check | Result | What the check established |
+| --- | --- | --- |
+| Clean install and React build | Passed | The lockfile installs from a fresh checkout. Vite builds the production frontend. |
+| [API](../tests/api.test.js) | 12/12 | Secret handling, invalid inputs, ordering, duplicate races and receiver behavior |
+| [Integration](../tests/upgrade.test.js) | 9/9 | Signature validation, circuit behavior, migrations, mode boundaries and comparison |
+| [Recovery](../tests/final.test.js) | 8/8 | Playground isolation, timing, masking, escalation and quarantine |
+| [Browser workflows](../tests/browser.e2e.js) | 3/3 | Desktop and mobile layouts, replay, incident closure and persistent theme choice |
+
+These are local results. GitHub delivery fixtures were signed locally. Tests used HTTP receivers on loopback and an email test double. Real GitHub repository delivery, external SMTP, Windows startup and hosted deployment were outside this run.
+
+## Reproduce the checks
+
+```sh
+npm ci
+npm run check
+npx playwright install chromium
+npm run test:ui
+```
+
+On a Linux machine missing browser libraries, see the [CI setup](../.github/workflows/verify.yml). To use a compatible local Chromium executable, set CHROMIUM_PATH before running the UI suite.
+
+## Regression checks
+
+| Failure mode | Protection | Evidence |
+| --- | --- | --- |
+| Two handlers can both see an unused sender ID before either writes. | MongoDB arbitrates original inserts with a partial unique index. | Five concurrent requests produce one accepted original and four linked duplicates. |
+| A bulk action could bypass a disabled replay button. | The worker checks queue state in the atomic replay update. | Quarantine and archive tests cover manual, scheduled and batch attempts. |
+| Masking the stored payload could change what a receiver processes. | Inspector and comparison endpoints mask copies of live records. | A local receiver verifies the same original JSON on both deliveries. |
+| A later event could replace a request under investigation. | View flow pins the selected receipt. | The third browser workflow verifies the pinned state and follows the receipt through replay. |
+
 ## Automated tests
 
-Run npm run check, then npx playwright install chromium and npm run test:ui. The tests start real temporary MongoDB processes, loopback HTTP servers and Socket.IO clients. Browser tests use the production React build on a temporary port. No remote receiver or payment account is used.
+The tests start real temporary MongoDB processes, loopback HTTP servers and Socket.IO clients. Browser tests use the production React build on a temporary port. No remote receiver or payment account is used.
 
 | Area | Expected result |
 | --- | --- |
@@ -23,16 +59,6 @@ Run npm run check, then npx playwright install chromium and npm run test:ui. The
 3. Send an event and restart the local server. Verify the record is still searchable.
 4. Confirm the date filter changes both totals and recent records. The sidebar failure count always covers all time.
 5. Click a chart legend entry to hide that series. Focus the chart and use the horizontal arrow keys to read bucket counts.
-
-## Interview questions
-
-**How does HookProof prevent duplicates?** MongoDB accepts one original per mode, endpoint and sender ID using a partial unique index. Additional receipts are stored with a reference to the original and never enter the worker.
-
-**What happens if the worker crashes?** A claim expires after 30 seconds. Another attempt can then run. If the receiver processed the first request before the crash, it should honor the stable idempotency key to avoid applying that action twice.
-
-**Why separate a replay from a duplicate?** Repeated sender IDs are untrusted arrivals. Replays are explicit operator actions on an existing original. They reuse the same key and append attempt history.
-
-**What would you improve next?** Add provider-specific signature verification, retention controls and a distributed stream lock before deploying multiple worker instances.
 
 ## Version 2 checks
 
